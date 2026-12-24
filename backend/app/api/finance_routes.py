@@ -156,17 +156,47 @@ def mutate_records(payload: RecordMutationPayload, user_id: str = Depends(get_cu
             cursor.execute('''SELECT data FROM public.finance_records
                               WHERE user_id = %s AND collection = %s AND id = %s FOR UPDATE''', key)
             existing = cursor.fetchone()
-            if existing and existing['data'] == entry.data:
+            data_to_save = entry.data
+            if existing and existing['data'] == data_to_save:
                 continue
             if ((existing and existing['data'] != entry.previous) or
                     (existing and existing['data'] is None) or
                     (not existing and entry.previous is not None)):
-                raise HTTPException(409, 'El registro cambió en otro dispositivo. Sincroniza e inténtalo de nuevo.')
+                # Price/scale edits must not conflict with unrelated changes
+                # such as stock or recovered capital. Preserve the newest
+                # product from the database and apply only the fields edited
+                # by the scale form.
+                price_fields = {
+                    'salePriceUnit', 'salePriceQuarter', 'salePriceHalfDozen',
+                    'salePriceDozen', 'customScales',
+                }
+                existing_data = existing['data'] if existing else None
+                price_only_change = (
+                    entry.collection == 'products'
+                    and isinstance(existing_data, dict)
+                    and isinstance(entry.data, dict)
+                    and all(
+                        existing_data.get(field) == value
+                        for field, value in entry.data.items()
+                        if field not in price_fields
+                    )
+                )
+                if price_only_change:
+                    data_to_save = {
+                        **existing_data,
+                        **{
+                            field: entry.data[field]
+                            for field in price_fields
+                            if field in entry.data
+                        },
+                    }
+                else:
+                    raise HTTPException(409, 'El registro cambió en otro dispositivo. Sincroniza e inténtalo de nuevo.')
             cursor.execute(
                 '''INSERT INTO public.finance_records (user_id, collection, id, data)
                    VALUES (%s, %s, %s, %s)
                    ON CONFLICT (user_id, collection, id) DO UPDATE SET data = EXCLUDED.data''',
-                (*key, Json(entry.data) if entry.data is not None else None),
+                (*key, Json(data_to_save) if data_to_save is not None else None),
             )
 
 
