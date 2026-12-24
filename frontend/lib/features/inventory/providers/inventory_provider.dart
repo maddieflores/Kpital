@@ -353,7 +353,15 @@ class InventoryProvider extends ChangeNotifier {
       FinanceRecordChange('products', updated.id, updated.toJson(), previous: current.toJson()),
     ]);
     if (token != _token) return;
-    await synchronize();
+
+    // The cloud write above is already confirmed. Update the in-memory copy
+    // immediately instead of starting a full sync here. A sync can still be
+    // finishing from login (or another screen) and return its older snapshot,
+    // making the just-saved prices appear to be lost.
+    _revision++;
+    _products[index] = updated;
+    await _saveData();
+    notifyListeners();
   }
 
   /// Eliminar producto del inventario
