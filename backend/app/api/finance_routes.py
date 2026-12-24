@@ -179,6 +179,32 @@ def mutate_records(payload: RecordMutationPayload, user_id: str = Depends(get_cu
                     'salePriceDozen', 'customScales',
                 }
                 existing_data = existing['data'] if existing else None
+                previous_data = entry.previous
+                inventory_delta_change = False
+                if (
+                    entry.collection == 'products'
+                    and payload.transaction is not None
+                    and isinstance(existing_data, dict)
+                    and isinstance(previous_data, dict)
+                    and isinstance(entry.data, dict)
+                ):
+                    units_delta = previous_data.get('stockUnits', 0) - entry.data.get('stockUnits', 0)
+                    recovered_delta = entry.data.get('capitalRecovered', 0) - previous_data.get('capitalRecovered', 0)
+                    inventory_delta_change = (
+                        isinstance(units_delta, int)
+                        and units_delta > 0
+                        and isinstance(recovered_delta, (int, float))
+                        and recovered_delta >= 0
+                    )
+                    if inventory_delta_change:
+                        current_stock = existing_data.get('stockUnits', 0)
+                        if not isinstance(current_stock, int) or current_stock < units_delta:
+                            raise HTTPException(409, 'No hay stock suficiente para completar la venta.')
+                        data_to_save = {
+                            **existing_data,
+                            'stockUnits': current_stock - units_delta,
+                            'capitalRecovered': existing_data.get('capitalRecovered', 0) + recovered_delta,
+                        }
                 price_only_change = (
                     entry.collection == 'products'
                     and isinstance(existing_data, dict)
@@ -189,7 +215,9 @@ def mutate_records(payload: RecordMutationPayload, user_id: str = Depends(get_cu
                         if field not in price_fields
                     )
                 )
-                if price_only_change:
+                if inventory_delta_change:
+                    pass
+                elif price_only_change:
                     data_to_save = {
                         **existing_data,
                         **{
