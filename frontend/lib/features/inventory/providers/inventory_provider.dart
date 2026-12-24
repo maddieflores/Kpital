@@ -338,30 +338,46 @@ class InventoryProvider extends ChangeNotifier {
     required double salePriceDozen,
     required List<SaleScaleConfig> customScales,
   }) async {
-    final index = _products.indexWhere((p) => p.id == productId);
-    if (index < 0) throw const FinanceSyncException('El lote ya no está disponible.');
-    final current = _products[index];
-    final updated = current.copyWith(
-      salePriceUnit: salePriceUnit,
-      salePriceQuarter: salePriceQuarter,
-      salePriceHalfDozen: salePriceHalfDozen,
-      salePriceDozen: salePriceDozen,
-      customScales: customScales,
-    );
     final token = FinanceApiService.requireSession(_token);
-    await FinanceApiService.saveRecords(token, [
-      FinanceRecordChange('products', updated.id, updated.toJson(), previous: current.toJson()),
-    ]);
-    if (token != _token) return;
 
-    // The cloud write above is already confirmed. Update the in-memory copy
-    // immediately instead of starting a full sync here. A sync can still be
-    // finishing from login (or another screen) and return its older snapshot,
-    // making the just-saved prices appear to be lost.
-    _revision++;
-    _products[index] = updated;
-    await _saveData();
-    notifyListeners();
+    // A product can be edited from another device while this form is open.
+    // Refresh once and reapply the values entered by the user instead of
+    // exposing a conflict for a normal stale-local-data case.
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final index = _products.indexWhere((p) => p.id == productId);
+      if (index < 0) throw const FinanceSyncException('El lote ya no está disponible.');
+      final current = _products[index];
+      final updated = current.copyWith(
+        salePriceUnit: salePriceUnit,
+        salePriceQuarter: salePriceQuarter,
+        salePriceHalfDozen: salePriceHalfDozen,
+        salePriceDozen: salePriceDozen,
+        customScales: customScales,
+      );
+
+      try {
+        await FinanceApiService.saveRecords(token, [
+          FinanceRecordChange('products', updated.id, updated.toJson(), previous: current.toJson()),
+        ]);
+        if (token != _token) return;
+
+        _revision++;
+        _products[index] = updated;
+        await _saveData();
+        notifyListeners();
+        return;
+      } on FinanceSyncException catch (error) {
+        final isConflict = error.message.contains('registro cambió en otro dispositivo');
+        if (!isConflict || attempt == 1) rethrow;
+
+        final remote = await FinanceApiService.syncRecords(token, 'products', const []);
+        if (token != _token) return;
+        _revision++;
+        _products = remote.map(ProductModel.fromJson).toList();
+        await _saveData();
+        notifyListeners();
+      }
+    }
   }
 
   /// Eliminar producto del inventario
