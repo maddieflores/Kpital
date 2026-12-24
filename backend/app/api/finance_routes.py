@@ -88,6 +88,14 @@ class RecordMutationPayload(BaseModel):
     transaction: TransactionPayload | None = None
 
 
+class ProductPricesPayload(BaseModel):
+    salePriceUnit: float = Field(gt=0, allow_inf_nan=False)
+    salePriceQuarter: float = Field(ge=0, allow_inf_nan=False)
+    salePriceHalfDozen: float = Field(ge=0, allow_inf_nan=False)
+    salePriceDozen: float = Field(ge=0, allow_inf_nan=False)
+    customScales: list[dict] = Field(default_factory=list)
+
+
 def validate_record(entry: FinanceRecord):
     if entry.data is not None and entry.data.get('id') != entry.id:
         raise HTTPException(422, 'El identificador del registro no coincide.')
@@ -198,6 +206,38 @@ def mutate_records(payload: RecordMutationPayload, user_id: str = Depends(get_cu
                    ON CONFLICT (user_id, collection, id) DO UPDATE SET data = EXCLUDED.data''',
                 (*key, Json(data_to_save) if data_to_save is not None else None),
             )
+
+
+@router.post('/finance/products/{product_id}/prices', status_code=204)
+def update_product_prices(
+    product_id: str,
+    payload: ProductPricesPayload,
+    user_id: str = Depends(get_current_user_id),
+):
+    """Update only future sale prices, using the current Neon record as base."""
+    with database_cursor() as cursor:
+        cursor.execute(
+            '''SELECT data FROM public.finance_records
+               WHERE user_id = %s AND collection = 'products' AND id = %s
+               FOR UPDATE''',
+            (user_id, product_id),
+        )
+        existing = cursor.fetchone()
+        if not existing or not isinstance(existing['data'], dict):
+            raise HTTPException(404, 'El lote ya no está disponible.')
+        data = {
+            **existing['data'],
+            'salePriceUnit': payload.salePriceUnit,
+            'salePriceQuarter': payload.salePriceQuarter,
+            'salePriceHalfDozen': payload.salePriceHalfDozen,
+            'salePriceDozen': payload.salePriceDozen,
+            'customScales': payload.customScales,
+        }
+        cursor.execute(
+            '''UPDATE public.finance_records SET data = %s
+               WHERE user_id = %s AND collection = 'products' AND id = %s''',
+            (Json(data), user_id, product_id),
+        )
 
 
 def format_account_row(row: dict) -> dict:

@@ -98,6 +98,23 @@ class FinanceApiService {
     });
   }
 
+  static Future<void> saveProductPrices(String token, String productId, {
+    required double salePriceUnit,
+    required double salePriceQuarter,
+    required double salePriceHalfDozen,
+    required double salePriceDozen,
+    required List<Map<String, dynamic>> customScales,
+  }) async {
+    await _request(token, 'finance/products/${Uri.encodeComponent(productId)}/prices',
+        method: 'POST', body: {
+          'salePriceUnit': salePriceUnit,
+          'salePriceQuarter': salePriceQuarter,
+          'salePriceHalfDozen': salePriceHalfDozen,
+          'salePriceDozen': salePriceDozen,
+          'customScales': customScales,
+        });
+  }
+
   static Future<List<Account>> syncAccounts(
     String token, List<Account> localAccounts,
   ) async {
