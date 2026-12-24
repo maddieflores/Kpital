@@ -91,6 +91,24 @@ class RecordMutationPayload(BaseModel):
 def validate_record(entry: FinanceRecord):
     if entry.data is not None and entry.data.get('id') != entry.id:
         raise HTTPException(422, 'El identificador del registro no coincide.')
+    if entry.data is None:
+        return
+    data = entry.data
+    if entry.collection == 'products':
+        quantity = data.get('batchQuantity')
+        if not isinstance(quantity, int) or quantity <= 0:
+            raise HTTPException(422, 'La cantidad del lote debe ser un entero positivo.')
+    if entry.collection == 'sales':
+        for key in ('scaleQuantity', 'unitsDeducted'):
+            value = data.get(key)
+            if not isinstance(value, int) or value <= 0:
+                raise HTTPException(422, 'Las cantidades de venta deben ser enteros positivos.')
+        subtotal = float(data.get('subtotal', data.get('totalSaleAmount', 0)) or 0)
+        fixed = float(data.get('discountFixed', 0) or 0)
+        percent = float(data.get('discountPercent', 0) or 0)
+        discount = float(data.get('discountTotal', 0) or 0)
+        if fixed < 0 or percent < 0 or percent > 100 or discount < 0 or discount > subtotal or float(data.get('totalSaleAmount', 0) or 0) < 0:
+            raise HTTPException(422, 'El descuento o total de la venta no es válido.')
 
 
 @router.post('/finance/records/{collection}/sync')

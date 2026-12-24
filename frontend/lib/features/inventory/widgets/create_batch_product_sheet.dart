@@ -5,6 +5,7 @@ import '../../../core/theme/app_design_tokens.dart';
 import '../../accounts/providers/accounts_provider.dart';
 import '../../transactions/providers/transactions_provider.dart';
 import '../providers/inventory_provider.dart';
+import '../models/product.dart';
 
 class CreateBatchProductSheet extends StatefulWidget {
   const CreateBatchProductSheet({super.key});
@@ -28,10 +29,15 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
   final _descriptionController = TextEditingController();
   final _batchCostController = TextEditingController();
   final _batchQuantityController = TextEditingController();
+  final _customModeController = TextEditingController();
 
   final _saleUnitController = TextEditingController();
+  final _saleQuarterController = TextEditingController();
   final _saleHalfDozenController = TextEditingController();
   final _saleDozenController = TextEditingController();
+  final _customScaleNameController = TextEditingController();
+  final _customScaleUnitsController = TextEditingController();
+  final _customScalePriceController = TextEditingController();
 
   String _packageType = 'fardo';
   String? _paidFromAccountId;
@@ -39,7 +45,10 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
   final _createdAt = DateTime.now();
   bool _isSaving = false;
 
-  final List<String> _packageOptions = ['fardo', 'caja', 'docena', 'paquete', 'bolsa'];
+  final List<Map<String, String>> _packageOptions = [
+    {'id': 'unidad', 'label': 'UNIDAD'}, {'id': 'cuarta', 'label': 'CUARTA (x3)'}, {'id': 'media_docena', 'label': 'MEDIA DOCENA (x6)'},
+    {'id': 'docena', 'label': 'DOCENA (x12)'}, {'id': 'fardo', 'label': 'FARDO'}, {'id': 'caja', 'label': 'CAJA'}, {'id': 'paquete', 'label': 'PAQUETE'}, {'id': 'bolsa', 'label': 'BOLSA'}, {'id': 'otra', 'label': 'OTRA MODALIDAD'},
+  ];
 
   // Escandallo en tiempo real (CU-5.2)
   double _unitCost = 0.0;
@@ -59,9 +68,14 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
     _descriptionController.dispose();
     _batchCostController.dispose();
     _batchQuantityController.dispose();
+    _customModeController.dispose();
     _saleUnitController.dispose();
+    _saleQuarterController.dispose();
     _saleHalfDozenController.dispose();
     _saleDozenController.dispose();
+    _customScaleNameController.dispose();
+    _customScaleUnitsController.dispose();
+    _customScalePriceController.dispose();
     super.dispose();
   }
 
@@ -83,6 +97,7 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
         if (_saleHalfDozenController.text.isEmpty) {
           _saleHalfDozenController.text = (_halfDozenCost * 1.35).toStringAsFixed(0);
         }
+        if (_saleQuarterController.text.isEmpty) _saleQuarterController.text = (_halfDozenCost / 2 * 1.4).toStringAsFixed(0);
         if (_saleDozenController.text.isEmpty) {
           _saleDozenController.text = (_dozenCost * 1.25).toStringAsFixed(0);
         }
@@ -97,7 +112,10 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
     final qty = int.tryParse(_batchQuantityController.text) ?? 0;
     final saleUnit = double.tryParse(_saleUnitController.text.replaceAll(',', '.')) ?? 0.0;
     final saleHalfDozen = double.tryParse(_saleHalfDozenController.text.replaceAll(',', '.')) ?? 0.0;
+    final saleQuarter = double.tryParse(_saleQuarterController.text.replaceAll(',', '.')) ?? 0.0;
     final saleDozen = double.tryParse(_saleDozenController.text.replaceAll(',', '.')) ?? 0.0;
+    final customUnits = int.tryParse(_customScaleUnitsController.text) ?? 0;
+    final customPrice = double.tryParse(_customScalePriceController.text.replaceAll(',', '.')) ?? 0.0;
 
     if (cost <= 0 || qty <= 0 || saleUnit <= 0) return;
 
@@ -114,11 +132,16 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
         name: _nameController.text,
         description: _descriptionController.text.isNotEmpty ? _descriptionController.text : null,
         batchPackageType: _packageType,
+        customPurchaseMode: _packageType == 'otra' ? _customModeController.text.trim() : null,
         batchQuantity: qty,
         totalPurchaseCost: cost,
         salePriceUnit: saleUnit,
+        salePriceQuarter: saleQuarter,
         salePriceHalfDozen: saleHalfDozen > 0 ? saleHalfDozen : saleUnit * 6,
         salePriceDozen: saleDozen > 0 ? saleDozen : saleUnit * 12,
+        customScales: _customScaleNameController.text.trim().isNotEmpty && customUnits > 0 && customPrice > 0
+            ? [SaleScaleConfig(id: 'custom_${customUnits}_${_draftId}', name: _customScaleNameController.text.trim(), units: customUnits, price: customPrice)]
+            : const [],
         paidFromAccountId: _paidFromAccountId,
         accountsProvider: accountsProv,
         transactionsProvider: txProv,
@@ -154,10 +177,12 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
     // Márgenes en tiempo real (CU-5.3)
     final saleUnit = double.tryParse(_saleUnitController.text.replaceAll(',', '.')) ?? 0.0;
     final saleHalf = double.tryParse(_saleHalfDozenController.text.replaceAll(',', '.')) ?? 0.0;
+    final saleQuarter = double.tryParse(_saleQuarterController.text.replaceAll(',', '.')) ?? 0.0;
     final saleDoz = double.tryParse(_saleDozenController.text.replaceAll(',', '.')) ?? 0.0;
 
     final unitMargin = saleUnit > 0 && _unitCost > 0 ? (((saleUnit - _unitCost) / saleUnit) * 100) : 0.0;
     final halfMargin = saleHalf > 0 && _halfDozenCost > 0 ? (((saleHalf - _halfDozenCost) / saleHalf) * 100) : 0.0;
+    final quarterMargin = saleQuarter > 0 && _unitCost > 0 ? (((saleQuarter - _unitCost * 3) / saleQuarter) * 100) : 0.0;
     final dozMargin = saleDoz > 0 && _dozenCost > 0 ? (((saleDoz - _dozenCost) / saleDoz) * 100) : 0.0;
 
     return Container(
@@ -243,21 +268,25 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
 
               // Tipo de paquete
               Text(
-                'Tipo de empaque',
+                'Modalidad de compra',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tokens.textSecondary),
               ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 8,
                 children: _packageOptions.map((opt) {
-                  final isSelected = _packageType == opt;
+                  final isSelected = _packageType == opt['id'];
                   return ChoiceChip(
-                    label: Text(opt.toUpperCase(), style: const TextStyle(fontSize: 11)),
+                    label: Text(opt['label']!, style: const TextStyle(fontSize: 11)),
                     selected: isSelected,
-                    onSelected: (val) => setState(() => _packageType = opt),
+                    onSelected: (val) => setState(() => _packageType = opt['id']!),
                   );
                 }).toList(),
               ),
+              if (_packageType == 'otra') ...[
+                const SizedBox(height: 8),
+                TextFormField(controller: _customModeController, decoration: const InputDecoration(labelText: 'Nombre de la modalidad', hintText: 'Ej: Caja de 50 unidades'), validator: (v) => _packageType == 'otra' && (v == null || v.trim().isEmpty) ? 'Indica la modalidad' : null),
+              ],
               const SizedBox(height: 14),
 
               // Costo Total del Lote y Cantidad de Piezas (CU-5.1)
@@ -345,6 +374,7 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
+                        _EscandalloItem(label: 'Cuarta', amount: AccountsProvider.formatAmount(_unitCost * 3), sub: 'x3 piezas'),
                         _EscandalloItem(
                           label: 'Costo Unitario',
                           amount: AccountsProvider.formatAmount(_unitCost),
@@ -402,6 +432,9 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
               ),
               const SizedBox(height: 10),
 
+              Row(children: [Expanded(child: TextFormField(controller: _saleQuarterController, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}), decoration: InputDecoration(labelText: 'Precio Cuarta (x3)', prefixText: 'Bs  ', filled: true, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none)))), const SizedBox(width: 12), _MarginChip(marginPercent: quarterMargin)]),
+              const SizedBox(height: 10),
+
               // Escala 2: Media Docena (x6)
               Row(
                 children: [
@@ -446,6 +479,11 @@ class _CreateBatchProductSheetState extends State<CreateBatchProductSheet> {
                   _MarginChip(marginPercent: dozMargin),
                 ],
               ),
+              const SizedBox(height: 16),
+
+              Text('+ Agregar escala de venta', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: tokens.textPrimary)),
+              const SizedBox(height: 6),
+              Row(children: [Expanded(child: TextFormField(controller: _customScaleNameController, decoration: const InputDecoration(labelText: 'Nombre', hintText: 'Paquete promocional'))), const SizedBox(width: 8), SizedBox(width: 78, child: TextFormField(controller: _customScaleUnitsController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Unidades'))), const SizedBox(width: 8), SizedBox(width: 100, child: TextFormField(controller: _customScalePriceController, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'Precio')))]),
               const SizedBox(height: 16),
 
               // Cuenta de pago del lote (Opcional)

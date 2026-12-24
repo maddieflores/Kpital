@@ -135,8 +135,11 @@ class InventoryProvider extends ChangeNotifier {
     required int batchQuantity,
     required double totalPurchaseCost,
     required double salePriceUnit,
+    double salePriceQuarter = 0,
     required double salePriceHalfDozen,
     required double salePriceDozen,
+    String? customPurchaseMode,
+    List<SaleScaleConfig> customScales = const [],
     int minStockAlert = 5,
     String? paidFromAccountId,
     required String productId,
@@ -147,6 +150,7 @@ class InventoryProvider extends ChangeNotifier {
     // Escandallo automático (CU-5.2)
     final unitCost = double.parse((totalPurchaseCost / batchQuantity).toStringAsFixed(2));
     final halfDozenCost = double.parse((unitCost * 6).toStringAsFixed(2));
+    final quarterCost = double.parse((unitCost * 3).toStringAsFixed(2));
     final dozenCost = double.parse((unitCost * 12).toStringAsFixed(2));
 
     final newProduct = ProductModel(
@@ -154,14 +158,18 @@ class InventoryProvider extends ChangeNotifier {
       name: name.trim(),
       description: description?.trim(),
       batchPackageType: batchPackageType,
+      customPurchaseMode: customPurchaseMode,
       batchQuantity: batchQuantity,
       totalPurchaseCost: totalPurchaseCost,
       unitCost: unitCost,
       halfDozenCost: halfDozenCost,
+      quarterCost: quarterCost,
       dozenCost: dozenCost,
       salePriceUnit: salePriceUnit,
+      salePriceQuarter: salePriceQuarter,
       salePriceHalfDozen: salePriceHalfDozen,
       salePriceDozen: salePriceDozen,
+      customScales: customScales,
       stockUnits: batchQuantity,
       minStockAlert: minStockAlert,
       capitalInvested: totalPurchaseCost,
@@ -215,23 +223,35 @@ class InventoryProvider extends ChangeNotifier {
     String paymentMethod = 'QR',
     required AccountsProvider accountsProvider,
     required TransactionsProvider transactionsProvider,
+    int? customUnits,
+    String? scaleId,
+    String? scaleName,
+    double discountFixed = 0,
+    double discountPercent = 0,
   }) async {
     final index = _products.indexWhere((p) => p.id == productId);
     if (index == -1 || scaleQuantity <= 0) return false;
 
     final product = _products[index];
-    final unitsToDeduct = scaleQuantity * scale.multiplier;
+    if (discountFixed < 0 || discountPercent < 0 || discountPercent > 100) return false;
+    final unitsToDeduct = scale == SaleScale.custom ? (customUnits ?? 0) * scaleQuantity : scaleQuantity * scale.multiplier;
 
     if (product.stockUnits < unitsToDeduct) return false; // Stock insuficiente
 
     // Determinar precio de venta unitario según la escala
     double unitSalePrice;
-    if (customPrice != null && customPrice > 0) {
+    if (customPrice != null && customPrice >= 0) {
       unitSalePrice = customPrice;
     } else {
       switch (scale) {
         case SaleScale.unit:
           unitSalePrice = product.salePriceUnit;
+          break;
+        case SaleScale.quarter:
+          unitSalePrice = product.salePriceQuarter;
+          break;
+        case SaleScale.custom:
+          unitSalePrice = product.salePriceUnit * (customUnits ?? 0);
           break;
         case SaleScale.halfDozen:
           unitSalePrice = product.salePriceHalfDozen;
@@ -245,7 +265,10 @@ class InventoryProvider extends ChangeNotifier {
       }
     }
 
-    final totalSaleAmount = double.parse((unitSalePrice * scaleQuantity).toStringAsFixed(2));
+    final subtotal = double.parse((unitSalePrice * scaleQuantity).toStringAsFixed(2));
+    final percentAmount = double.parse((subtotal * discountPercent / 100).toStringAsFixed(2));
+    final discountTotal = double.parse((percentAmount + discountFixed).clamp(0, subtotal).toStringAsFixed(2));
+    final totalSaleAmount = double.parse((subtotal - discountTotal).toStringAsFixed(2));
     final costOfSoldItems = product.unitCost * unitsToDeduct;
     final profitAmount = double.parse((totalSaleAmount - costOfSoldItems).toStringAsFixed(2));
 
@@ -264,7 +287,16 @@ class InventoryProvider extends ChangeNotifier {
       scaleQuantity: scaleQuantity,
       unitsDeducted: unitsToDeduct,
       unitSalePrice: unitSalePrice,
+      scaleId: scaleId ?? scale.name,
+      scaleName: scaleName ?? scale.label,
+      subtotal: subtotal,
       totalSaleAmount: totalSaleAmount,
+      discountFixed: discountFixed,
+      discountPercent: discountPercent,
+      discountPercentAmount: percentAmount,
+      discountTotal: discountTotal,
+      discountType: discountFixed > 0 && discountPercent > 0 ? 'combined' : (discountFixed > 0 ? 'fixed' : (discountPercent > 0 ? 'percent' : 'none')),
+      costOfSoldItems: costOfSoldItems,
       profitAmount: profitAmount,
       paymentMethod: paymentMethod,
       accountId: accountId,
@@ -296,6 +328,32 @@ class InventoryProvider extends ChangeNotifier {
       await Future.wait([synchronize(), transactionsProvider.synchronize()]);
     }
     return true;
+  }
+
+  Future<void> updateProductScales({
+    required String productId,
+    required double salePriceUnit,
+    required double salePriceQuarter,
+    required double salePriceHalfDozen,
+    required double salePriceDozen,
+    required List<SaleScaleConfig> customScales,
+  }) async {
+    final index = _products.indexWhere((p) => p.id == productId);
+    if (index < 0) throw const FinanceSyncException('El lote ya no está disponible.');
+    final current = _products[index];
+    final updated = current.copyWith(
+      salePriceUnit: salePriceUnit,
+      salePriceQuarter: salePriceQuarter,
+      salePriceHalfDozen: salePriceHalfDozen,
+      salePriceDozen: salePriceDozen,
+      customScales: customScales,
+    );
+    final token = FinanceApiService.requireSession(_token);
+    await FinanceApiService.saveRecords(token, [
+      FinanceRecordChange('products', updated.id, updated.toJson(), previous: current.toJson()),
+    ]);
+    if (token != _token) return;
+    await synchronize();
   }
 
   /// Eliminar producto del inventario

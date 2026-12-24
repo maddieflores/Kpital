@@ -32,9 +32,13 @@ class QuickSaleSheet extends StatefulWidget {
 class _QuickSaleSheetState extends State<QuickSaleSheet> {
   final _formKey = GlobalKey<FormState>();
   final _quantityController = TextEditingController(text: '1');
+  final _customUnitsController = TextEditingController(text: '1');
+  final _discountFixedController = TextEditingController(text: '0');
+  final _discountPercentController = TextEditingController(text: '0');
 
   String? _selectedProductId;
-  SaleScale _selectedScale = SaleScale.dozen;
+  SaleScale _selectedScale = SaleScale.unit;
+  SaleScaleConfig? _selectedConfig;
   String _paymentMethod = 'QR';
   String? _selectedAccountId;
   final _draftId = FinanceApiService.newId('sale');
@@ -58,6 +62,9 @@ class _QuickSaleSheetState extends State<QuickSaleSheet> {
   @override
   void dispose() {
     _quantityController.dispose();
+    _customUnitsController.dispose();
+    _discountFixedController.dispose();
+    _discountPercentController.dispose();
     super.dispose();
   }
 
@@ -67,10 +74,27 @@ class _QuickSaleSheetState extends State<QuickSaleSheet> {
 
     final qty = int.tryParse(_quantityController.text) ?? 1;
     if (qty <= 0) return;
+    final inventoryProv = Provider.of<InventoryProvider>(context, listen: false);
+    final product = inventoryProv.products.firstWhere((p) => p.id == _selectedProductId);
+    final customUnits = int.tryParse(_customUnitsController.text) ?? 0;
+    final fixed = double.tryParse(_discountFixedController.text.replaceAll(',', '.')) ?? 0;
+    final percent = double.tryParse(_discountPercentController.text.replaceAll(',', '.')) ?? 0;
+    final scale = _selectedConfig;
+    final units = _selectedScale == SaleScale.custom ? qty * customUnits : qty * _selectedScale.multiplier;
+    final price = _selectedScale == SaleScale.custom ? product.salePriceUnit * customUnits : (scale?.price ?? 0);
+    final subtotal = price * qty;
+    final total = (subtotal - (subtotal * percent / 100) - fixed).clamp(0, subtotal).toDouble();
+    if (fixed < 0 || percent < 0 || percent > 100 || fixed + subtotal * percent / 100 > subtotal || units > product.stockUnits) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Revisa cantidad, stock y descuentos antes de continuar.')));
+      return;
+    }
+    if (total < product.unitCost * units) {
+      final confirm = await showDialog<bool>(context: context, builder: (context) => AlertDialog(title: const Text('Venta con pérdida'), content: const Text('El total final es inferior al costo de las unidades. ¿Deseas continuar?'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Confirmar'))]));
+      if (confirm != true) return;
+    }
 
     setState(() => _isSaving = true);
 
-    final inventoryProv = Provider.of<InventoryProvider>(context, listen: false);
     final accountsProv = Provider.of<AccountsProvider>(context, listen: false);
     final txProv = Provider.of<TransactionsProvider>(context, listen: false);
 
@@ -83,6 +107,12 @@ class _QuickSaleSheetState extends State<QuickSaleSheet> {
         productId: _selectedProductId!,
         scale: _selectedScale,
         scaleQuantity: qty,
+        customUnits: _selectedScale == SaleScale.custom ? customUnits : null,
+        customPrice: _selectedScale == SaleScale.custom ? price : null,
+        scaleId: scale?.id,
+        scaleName: scale?.name,
+        discountFixed: fixed,
+        discountPercent: percent,
         accountId: account.id,
         accountName: account.name,
         paymentMethod: _paymentMethod,
@@ -227,13 +257,17 @@ class _QuickSaleSheetState extends State<QuickSaleSheet> {
     );
 
     final qty = int.tryParse(_quantityController.text) ?? 1;
-    final unitsDeducted = qty * _selectedScale.multiplier;
+    final configs = currentProduct.saleScales;
+    _selectedConfig ??= configs.firstOrNull;
+    final customUnits = int.tryParse(_customUnitsController.text) ?? 1;
+    final unitsDeducted = _selectedScale == SaleScale.custom ? qty * customUnits : qty * _selectedScale.multiplier;
 
     double unitPrice;
     switch (_selectedScale) {
       case SaleScale.unit:
         unitPrice = currentProduct.salePriceUnit;
         break;
+      case SaleScale.quarter: unitPrice = currentProduct.salePriceQuarter; break;
       case SaleScale.halfDozen:
         unitPrice = currentProduct.salePriceHalfDozen;
         break;
@@ -243,9 +277,15 @@ class _QuickSaleSheetState extends State<QuickSaleSheet> {
       case SaleScale.batch:
         unitPrice = currentProduct.totalPurchaseCost;
         break;
+      case SaleScale.custom: unitPrice = currentProduct.salePriceUnit * customUnits; break;
     }
 
-    final totalSaleAmount = unitPrice * qty;
+    final discountFixed = double.tryParse(_discountFixedController.text.replaceAll(',', '.')) ?? 0;
+    final discountPercent = double.tryParse(_discountPercentController.text.replaceAll(',', '.')) ?? 0;
+    final subtotal = unitPrice * qty;
+    final discountPercentAmount = subtotal * discountPercent / 100;
+    final discountTotal = (discountPercentAmount + discountFixed).clamp(0, subtotal).toDouble();
+    final totalSaleAmount = subtotal - discountTotal;
     final totalCost = currentProduct.unitCost * unitsDeducted;
     final estimatedProfit = totalSaleAmount - totalCost;
 
@@ -346,39 +386,16 @@ class _QuickSaleSheetState extends State<QuickSaleSheet> {
               ),
               const SizedBox(height: 16),
 
-              // Selector de Escala de Venta (Detalle, x6, x12)
+              // Escalas configuradas en el lote
               Text(
                 'Escala de venta',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tokens.textSecondary),
               ),
               const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Center(child: Text('Unidad (x1)', style: TextStyle(fontSize: 11))),
-                      selected: _selectedScale == SaleScale.unit,
-                      onSelected: (_) => setState(() => _selectedScale = SaleScale.unit),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Center(child: Text('Media Doc (x6)', style: TextStyle(fontSize: 11))),
-                      selected: _selectedScale == SaleScale.halfDozen,
-                      onSelected: (_) => setState(() => _selectedScale = SaleScale.halfDozen),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Center(child: Text('Docena (x12)', style: TextStyle(fontSize: 11))),
-                      selected: _selectedScale == SaleScale.dozen,
-                      onSelected: (_) => setState(() => _selectedScale = SaleScale.dozen),
-                    ),
-                  ),
-                ],
-              ),
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                ...configs.map((config) => ChoiceChip(label: Text('${config.name} (x${config.units})'), selected: _selectedConfig?.id == config.id && _selectedScale != SaleScale.custom, onSelected: (_) => setState(() { _selectedScale = switch (config.id) { 'unit' => SaleScale.unit, 'quarter' => SaleScale.quarter, 'half_dozen' => SaleScale.halfDozen, 'dozen' => SaleScale.dozen, _ => SaleScale.custom }; _selectedConfig = config; }))),
+                ChoiceChip(label: const Text('Cantidad personalizada'), selected: _selectedScale == SaleScale.custom, onSelected: (_) => setState(() => _selectedScale = SaleScale.custom)),
+              ]),
               const SizedBox(height: 14),
 
               // Cantidad y Precio unitario
@@ -439,6 +456,13 @@ class _QuickSaleSheetState extends State<QuickSaleSheet> {
                   ),
                 ],
               ),
+              if (_selectedScale == SaleScale.custom) ...[
+                TextFormField(controller: _customUnitsController, keyboardType: TextInputType.number, onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Unidades personalizadas', suffixText: 'u.')),
+                const SizedBox(height: 12),
+              ],
+              Text('Aplicar descuento (opcional)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tokens.textSecondary)),
+              const SizedBox(height: 6),
+              Row(children: [Expanded(child: TextFormField(controller: _discountPercentController, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Porcentaje (%)'))), const SizedBox(width: 10), Expanded(child: TextFormField(controller: _discountFixedController, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}), decoration: const InputDecoration(labelText: 'Fijo (Bs)')))]),
               const SizedBox(height: 16),
 
               // Resumen Financiero de la Venta (CU-5.4)
@@ -465,7 +489,7 @@ class _QuickSaleSheetState extends State<QuickSaleSheet> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('Descuento de inventario:', style: TextStyle(fontSize: 11, color: tokens.textSecondary)),
+                        Text('Unidades descontadas del stock:', style: TextStyle(fontSize: 11, color: tokens.textSecondary)),
                         Text('$unitsDeducted unidades (Quedan: ${currentProduct.stockUnits - unitsDeducted})',
                             style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: tokens.textPrimary)),
                       ],

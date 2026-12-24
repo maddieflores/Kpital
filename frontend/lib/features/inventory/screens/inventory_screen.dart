@@ -6,6 +6,7 @@ import '../../accounts/providers/accounts_provider.dart';
 import '../models/product.dart';
 import '../providers/inventory_provider.dart';
 import '../widgets/create_batch_product_sheet.dart';
+import '../widgets/edit_product_scales_sheet.dart';
 import '../widgets/quick_sale_sheet.dart';
 
 class InventoryScreen extends StatelessWidget {
@@ -257,6 +258,7 @@ class InventoryScreen extends StatelessWidget {
                         product: product,
                         onQuickSale: () => QuickSaleSheet.show(context, preselectedProduct: product),
                         onDelete: () => _showDeleteDialog(context, product),
+                        onEditScales: () => EditProductScalesSheet.show(context, product),
                       );
                     },
                     childCount: inventoryProv.products.length,
@@ -288,11 +290,13 @@ class _ProductCard extends StatelessWidget {
   final ProductModel product;
   final VoidCallback onQuickSale;
   final VoidCallback onDelete;
+  final VoidCallback onEditScales;
 
   const _ProductCard({
     required this.product,
     required this.onQuickSale,
     required this.onDelete,
+    required this.onEditScales,
   });
 
   @override
@@ -335,7 +339,7 @@ class _ProductCard extends StatelessWidget {
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: tokens.textPrimary),
                     ),
                     Text(
-                      'Lote: ${product.batchQuantity} piezas (${product.batchPackageType}) • Total: ${AccountsProvider.formatAmount(product.totalPurchaseCost)}',
+                      'Lote: ${product.batchQuantity} piezas (${product.customPurchaseMode ?? product.batchPackageType}) • Total: ${AccountsProvider.formatAmount(product.totalPurchaseCost)}',
                       style: TextStyle(fontSize: 11, color: tokens.textSecondary),
                     ),
                   ],
@@ -362,8 +366,13 @@ class _ProductCard extends StatelessWidget {
                 color: tokens.cardBg,
                 onSelected: (val) {
                   if (val == 'delete') onDelete();
+                  if (val == 'edit_scales') onEditScales();
                 },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: 'edit_scales',
+                    child: Row(children: [Icon(Icons.price_change_outlined, size: 18), SizedBox(width: 8), Text('Editar escalas y precios')]),
+                  ),
                   const PopupMenuItem(
                     value: 'delete',
                     child: Row(
@@ -406,6 +415,13 @@ class _ProductCard extends StatelessWidget {
                   margin: product.unitMarginPercent,
                 ),
                 const SizedBox(height: 6),
+                if (product.salePriceQuarter > 0) _ScaleRow(
+                  scaleLabel: 'Cuarta (x3)',
+                  cost: product.quarterCost,
+                  salePrice: product.salePriceQuarter,
+                  margin: product.quarterMarginPercent,
+                ),
+                if (product.salePriceQuarter > 0) const SizedBox(height: 6),
                 _ScaleRow(
                   scaleLabel: 'Media Doc (x6)',
                   cost: product.halfDozenCost,
