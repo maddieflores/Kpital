@@ -228,6 +228,7 @@ class InventoryProvider extends ChangeNotifier {
     String? scaleName,
     double discountFixed = 0,
     double discountPercent = 0,
+    int attempt = 0,
   }) async {
     final index = _products.indexWhere((p) => p.id == productId);
     if (index == -1 || scaleQuantity <= 0) return false;
@@ -308,21 +309,49 @@ class InventoryProvider extends ChangeNotifier {
     await accountsProvider.waitForCloud();
     if (token != _token) return false;
     final productName = product.name;
-    await FinanceApiService.saveRecords(token, [
-      FinanceRecordChange('products', updated.id, updated.toJson(), previous: product.toJson()),
-      FinanceRecordChange('sales', saleRecord.id, saleRecord.toJson()),
-    ], transaction: TransactionModel(
-      id: saleId,
-      accountId: accountId,
-      accountName: accountName,
-      type: TransactionType.income,
-      amount: totalSaleAmount,
-      contactName: 'Venta Negocio: $productName',
-      description: 'Venta por $paymentMethod ($unitsToDeduct u.)',
-      category: 'Venta de Negocio',
-      transactionDate: saleRecord.saleDate,
-      createdAt: saleRecord.saleDate,
-    ));
+    try {
+      await FinanceApiService.saveRecords(token, [
+        FinanceRecordChange('products', updated.id, updated.toJson(), previous: product.toJson()),
+        FinanceRecordChange('sales', saleRecord.id, saleRecord.toJson()),
+      ], transaction: TransactionModel(
+        id: saleId,
+        accountId: accountId,
+        accountName: accountName,
+        type: TransactionType.income,
+        amount: totalSaleAmount,
+        contactName: 'Venta Negocio: $productName',
+        description: 'Venta por $paymentMethod ($unitsToDeduct u.)',
+        category: 'Venta de Negocio',
+        transactionDate: saleRecord.saleDate,
+        createdAt: saleRecord.saleDate,
+      ));
+    } on FinanceSyncException catch (error) {
+      final isConflict = error.message.contains('registro cambió en otro dispositivo');
+      if (!isConflict || attempt > 0) rethrow;
+
+      // Recalculate the sale from the latest stock/capital values. The
+      // backend transaction is rolled back when the stale product conflicts,
+      // so retrying here cannot duplicate the income or sale record.
+      await synchronize();
+      return recordQuickSale(
+        productId: productId,
+        scale: scale,
+        scaleQuantity: scaleQuantity,
+        customPrice: customPrice,
+        accountId: accountId,
+        accountName: accountName,
+        saleId: saleId,
+        paymentMethod: paymentMethod,
+        accountsProvider: accountsProvider,
+        transactionsProvider: transactionsProvider,
+        customUnits: customUnits,
+        scaleId: scaleId,
+        scaleName: scaleName,
+        discountFixed: discountFixed,
+        discountPercent: discountPercent,
+        attempt: 1,
+      );
+    }
     if (token == _token) {
       await accountsProvider.synchronize();
       await Future.wait([synchronize(), transactionsProvider.synchronize()]);
