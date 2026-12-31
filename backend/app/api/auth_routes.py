@@ -12,6 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
+from ..services.notification_service import NotificationService
+
 router = APIRouter(prefix="/api/auth", tags=["Autenticación"])
 bearer = HTTPBearer(auto_error=False)
 USER_COLUMNS = "id, username, full_name, email, phone_number, role, plan, currency, country_code"
@@ -37,6 +39,16 @@ class PasswordChange(BaseModel):
     new_password: str = Field(min_length=12, max_length=128)
 
 
+class ForgotPasswordRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=255)
+
+
+class ResetPasswordRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=255)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    new_password: str = Field(min_length=12, max_length=128)
+
+
 class ProfileUpdate(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=150)
     username: str | None = Field(default=None, min_length=1, max_length=50)
@@ -52,7 +64,7 @@ def database_cursor():
     if not database_url:
         raise HTTPException(503, "La autenticación está temporalmente fuera de servicio.")
     try:
-        connection = psycopg2.connect(database_url, connect_timeout=5)
+        connection = psycopg2.connect(database_url, connect_timeout=15)
     except psycopg2.OperationalError:
         raise HTTPException(503, "La autenticación está temporalmente fuera de servicio.") from None
     try:
@@ -88,6 +100,20 @@ def verify_password(password: str, stored: str | None) -> bool:
 
 def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def reset_code_hash(user_id: str, code: str) -> str:
+    return hashlib.sha256(f"{user_id}:{code.strip()}".encode("utf-8")).hexdigest()
+
+
+def _has_avatar_column(cursor) -> bool:
+    try:
+        cursor.execute(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'avatar_url'"
+        )
+        return bool(cursor.fetchone())
+    except Exception:
+        return False
 
 
 def open_session(cursor, user):
@@ -132,13 +158,125 @@ def register(request: Registration):
 @router.post("/login")
 def login(request: Login):
     with database_cursor() as cursor:
+        cols = USER_COLUMNS + (", avatar_url" if _has_avatar_column(cursor) else "")
         cursor.execute(
-            f"SELECT {USER_COLUMNS}, password_hash FROM public.users WHERE email = %s OR username = %s",
+            f"SELECT {cols}, password_hash FROM public.users WHERE LOWER(email) = %s OR LOWER(username) = %s",
             (request.identifier.strip().lower(),) * 2,
         )
         user = cursor.fetchone()
         if not verify_password(request.password, user["password_hash"] if user else None):
             raise HTTPException(401, "El usuario o la contraseña son incorrectos.")
+        return open_session(cursor, user)
+
+
+@router.post("/forgot-password")
+def forgot_password(request: ForgotPasswordRequest):
+    if os.getenv("RENDER") and not NotificationService.has_email_provider():
+        raise HTTPException(
+            503,
+            "El envío de correos de recuperación aún no está configurado en el servidor (configura RESEND_API_KEY o SMTP_USER/SMTP_PASSWORD).",
+        )
+
+    identifier = request.identifier.strip().lower()
+    generic_response = {
+        "status": "ok",
+        "message": "Si existe una cuenta asociada, enviamos un código de 6 dígitos a su correo registrado.",
+    }
+
+    with database_cursor() as cursor:
+        cursor.execute("DELETE FROM public.password_reset_tokens WHERE expires_at <= now()")
+        cursor.execute(
+            "SELECT id, username, full_name, email FROM public.users WHERE LOWER(email) = %s OR LOWER(username) = %s",
+            (identifier, identifier),
+        )
+        user = cursor.fetchone()
+        if not user or not user.get("email"):
+            return generic_response
+
+        cursor.execute(
+            """SELECT 1 FROM public.password_reset_tokens
+               WHERE user_id = %s AND requested_at > now() - interval '45 seconds'""",
+            (user["id"],),
+        )
+        if cursor.fetchone():
+            return generic_response
+
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        hashed = reset_code_hash(str(user["id"]), code)
+        cursor.execute(
+            """INSERT INTO public.password_reset_tokens (user_id, code_hash, attempts, requested_at, expires_at)
+               VALUES (%s, %s, 0, now(), now() + interval '10 minutes')
+               ON CONFLICT (user_id) DO UPDATE
+               SET code_hash = EXCLUDED.code_hash,
+                   attempts = 0,
+                   requested_at = now(),
+                   expires_at = now() + interval '10 minutes'""",
+            (user["id"], hashed),
+        )
+
+        delivery = NotificationService.send_email_code(
+            to_email=user["email"],
+            code=code,
+            user_name=user.get("full_name") or user["username"],
+            username=user["username"],
+        )
+        if delivery.get("status") == "error":
+            raise HTTPException(
+                502,
+                "No se pudo enviar el correo de recuperación. Verifica las credenciales de correo en el servidor.",
+            )
+
+    return generic_response
+
+
+@router.post("/reset-password")
+def reset_password(request: ResetPasswordRequest):
+    identifier = request.identifier.strip().lower()
+    with database_cursor() as cursor:
+        avatar_col = ", u.avatar_url" if _has_avatar_column(cursor) else ""
+        u_cols = ", ".join(f"u.{c}" for c in USER_COLUMNS.split(", "))
+        cursor.execute(
+            f"""SELECT {u_cols}{avatar_col},
+                       t.code_hash, t.attempts, (t.expires_at > now()) AS is_valid
+                FROM public.users u
+                LEFT JOIN public.password_reset_tokens t ON t.user_id = u.id
+                WHERE LOWER(u.email) = %s OR LOWER(u.username) = %s
+                FOR UPDATE OF u""",
+            (identifier, identifier),
+        )
+        user = cursor.fetchone()
+        if not user or not user["code_hash"] or not user["is_valid"]:
+            if user and user["code_hash"] and not user["is_valid"]:
+                cursor.execute("DELETE FROM public.password_reset_tokens WHERE user_id = %s", (user["id"],))
+                cursor.connection.commit()
+            hash_password(request.new_password, DUMMY_SALT)
+            raise HTTPException(400, "El código es inválido o ha expirado. Solicita uno nuevo.")
+
+        if user["attempts"] >= 5:
+            cursor.execute("DELETE FROM public.password_reset_tokens WHERE user_id = %s", (user["id"],))
+            cursor.connection.commit()
+            raise HTTPException(400, "Demasiados intentos fallidos. Solicita un nuevo código.")
+
+        expected = reset_code_hash(str(user["id"]), request.code)
+        if not hmac.compare_digest(expected, user["code_hash"].strip()):
+            next_attempts = user["attempts"] + 1
+            if next_attempts >= 5:
+                cursor.execute("DELETE FROM public.password_reset_tokens WHERE user_id = %s", (user["id"],))
+            else:
+                cursor.execute(
+                    "UPDATE public.password_reset_tokens SET attempts = %s WHERE user_id = %s",
+                    (next_attempts, user["id"]),
+                )
+            cursor.connection.commit()
+            raise HTTPException(400, "El código de verificación es incorrecto.")
+
+        new_hash = new_password_hash(request.new_password)
+        cursor.execute(
+            "UPDATE public.users SET password_hash = %s, updated_at = now() WHERE id = %s",
+            (new_hash, user["id"]),
+        )
+        cursor.execute("DELETE FROM public.password_reset_tokens WHERE user_id = %s", (user["id"],))
+        cursor.execute("DELETE FROM public.auth_sessions WHERE user_id = %s", (user["id"],))
         return open_session(cursor, user)
 
 

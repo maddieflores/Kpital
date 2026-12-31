@@ -261,6 +261,36 @@ class AuthProvider extends ChangeNotifier {
     }, token: token) != null;
   }
 
+  Future<String?> requestPasswordReset({required String identifier}) async {
+    final response = await _post('forgot-password', {
+      'identifier': identifier.trim(),
+    });
+    if (response == null) return null;
+    try {
+      final data = jsonDecode(response.body);
+      if (data is Map<String, dynamic> && data['message'] is String) {
+        return data['message'] as String;
+      }
+    } catch (_) {}
+    return 'Si existe una cuenta asociada, enviamos un código de 6 dígitos a su correo registrado.';
+  }
+
+  Future<bool> confirmPasswordReset({
+    required String identifier,
+    required String code,
+    required String newPassword,
+    bool rememberMe = true,
+  }) =>
+      _startSession(
+        'reset-password',
+        {
+          'identifier': identifier.trim(),
+          'code': code.trim(),
+          'new_password': newPassword,
+        },
+        rememberMe: rememberMe,
+      );
+
   Future<bool> updateProfile({
     String? fullName,
     String? username,

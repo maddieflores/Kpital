@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/services/biometric_service.dart';
 import '../../core/widgets/kpital_logo.dart';
 import 'providers/auth_provider.dart';
+import 'forgot_password_screen.dart';
 import 'register_screen.dart';
 import '../../main.dart';
 
@@ -175,6 +176,16 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  void _goToForgotPassword() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordScreen(
+          initialIdentifier: _emailPhoneController.text.trim(),
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _emailPhoneController.dispose();
@@ -308,7 +319,30 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
 
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
+
+              // Enlace: ¿Olvidaste tu contraseña?
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _isLoading ? null : _goToForgotPassword,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    '¿Olvidaste tu contraseña?',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: primaryPurple,
+                    ),
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 6),
 
               // Opción de tickeo: Recordar sesión / Mantener sesión activa
               InkWell(
