@@ -14,6 +14,7 @@ from ai_service.pricing_agent import PricingAgent
 from ai_service.seasonal_trends import SeasonalTrendsService
 from .api.auth_routes import router as auth_router
 from .api.finance_routes import router as finance_router
+from .api.ai_routes import router as ai_router
 from pydantic import BaseModel, Field
 from typing import Optional
 
@@ -57,6 +58,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(finance_router)
+app.include_router(ai_router)
 
 pricing_agent = PricingAgent()
 
