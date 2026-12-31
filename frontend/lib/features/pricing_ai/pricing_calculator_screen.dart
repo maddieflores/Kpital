@@ -33,6 +33,7 @@ class _PricingCalculatorScreenState extends State<PricingCalculatorScreen> {
   final _oppUnitsController = TextEditingController(text: '12');
   final _oppShippingController = TextEditingController();
   final _oppPriceFocusNode = FocusNode();
+  final GlobalKey _oppVerdictKey = GlobalKey();
   bool _showOnlineShippingOptions = false;
   int _arrivalDays = 0;
   bool _isEvaluatingOpp = false;
@@ -124,6 +125,16 @@ class _PricingCalculatorScreenState extends State<PricingCalculatorScreen> {
       _isEvaluatingOpp = false;
       _oppProductDraftId = null;
       _oppProductDraftDate = null;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _oppVerdictKey.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeOutCubic,
+        );
+      }
     });
   }
 
@@ -471,47 +482,63 @@ class _PricingCalculatorScreenState extends State<PricingCalculatorScreen> {
                             imageBytes: _selectedImageBytes,
                             onImageSelected: (bytes) => setState(() => _selectedImageBytes = bytes),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 16),
 
-                          Text(
-                            'Producto (opcional si subiste captura)',
-                            style: TextStyle(fontSize: 12, color: tokens.textSecondary),
-                          ),
-                          const SizedBox(height: 6),
-                          TextFormField(
-                            controller: _oppNameController,
-                            decoration: InputDecoration(
-                              hintText: 'Ej: Termo digital, Selladora portátil, Chompa...',
-                              prefixIcon: const Icon(Icons.shopping_bag_outlined, size: 18),
-                              filled: true,
-                              fillColor: tokens.isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
+                          LayoutBuilder(
+                            builder: (context, constraints) {
+                              final fill = tokens.isDark
+                                  ? Colors.white.withValues(alpha: 0.05)
+                                  : Colors.black.withValues(alpha: 0.03);
+                              final nameField = TextFormField(
+                                controller: _oppNameController,
+                                decoration: InputDecoration(
+                                  labelText: 'Producto (opcional con foto)',
+                                  hintText: 'Ej: Audífono, Termo...',
+                                  prefixIcon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                                  filled: true,
+                                  fillColor: fill,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                              );
+                              final noteField = TextFormField(
+                                controller: _oppNoteController,
+                                maxLength: 300,
+                                decoration: InputDecoration(
+                                  counterText: '',
+                                  labelText: 'Nota o dato (opcional)',
+                                  hintText: 'Ej: Vi en TikTok / 180 Bs doc.',
+                                  prefixIcon: const Icon(Icons.mic_none_rounded, size: 18),
+                                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                                  filled: true,
+                                  fillColor: fill,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide.none,
+                                  ),
+                                ),
+                              );
 
-                          Text(
-                            'Nota corta o dato del video (opcional)',
-                            style: TextStyle(fontSize: 12, color: tokens.textSecondary),
-                          ),
-                          const SizedBox(height: 6),
-                          TextFormField(
-                            controller: _oppNoteController,
-                            maxLength: 300,
-                            decoration: InputDecoration(
-                              counterText: '',
-                              hintText: 'Ej: Lo vi en TikTok sin precio / Dijeron 180 Bs la docena',
-                              prefixIcon: const Icon(Icons.mic_none_rounded, size: 18),
-                              filled: true,
-                              fillColor: tokens.isDark ? Colors.white.withValues(alpha: 0.05) : Colors.black.withValues(alpha: 0.03),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(12),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
+                              if (constraints.maxWidth >= 520) {
+                                return Row(
+                                  children: [
+                                    Expanded(child: nameField),
+                                    const SizedBox(width: 12),
+                                    Expanded(child: noteField),
+                                  ],
+                                );
+                              }
+                              return Column(
+                                children: [
+                                  nameField,
+                                  const SizedBox(height: 12),
+                                  noteField,
+                                ],
+                              );
+                            },
                           ),
                           const SizedBox(height: 12),
 
@@ -693,6 +720,7 @@ class _PricingCalculatorScreenState extends State<PricingCalculatorScreen> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                       child: OpportunityVerdictSection(
+                        key: _oppVerdictKey,
                         result: _opportunityResult!,
                         onSaveToInventory: _saveOpportunityToInventory,
                         onCreateSavingsVault: _createVaultForOpportunity,

@@ -323,6 +323,30 @@ class OpportunityVerdictSection extends StatelessWidget {
                     style: TextStyle(fontSize: 11, color: tokens.textSecondary),
                   ),
                 ],
+                if (result.maxRecommendedUnitBuyCost > 0) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _MetricPill(
+                          label: 'Venta público en mercado',
+                          value: result.estimatedMarketUnitRange,
+                          color: const Color(0xFF3366D6),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _MetricPill(
+                          label: 'Tope compra mayorista x1',
+                          value: 'Ideal ≤ ${result.maxRecommendedUnitBuyCost.toStringAsFixed(2)} $curr',
+                          color: (result.unitCost! > result.maxRecommendedUnitBuyCost * 1.05)
+                              ? const Color(0xFFF59E0B)
+                              : const Color(0xFF10B981),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 12),
                 _ScalePriceTile(
                   title: 'Venta al Detalle (x1)',
