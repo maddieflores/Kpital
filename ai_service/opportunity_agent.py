@@ -41,7 +41,7 @@ class OpportunityAgent:
                 from google import genai
                 self._gemini_client = genai.Client(
                     api_key=self.api_key,
-                    http_options={"timeout": 22000},
+                    http_options={"timeout": 12000},
                 )
                 logger.info("Cliente multimodal Gemini inicializado en OpportunityAgent.")
             except Exception as exc:
@@ -309,8 +309,9 @@ Contexto económico de {country_name}:
 
 Reglas obligatorias:
 1. Sé realista y honesto: nunca prometas ganancias garantizadas. Si un producto tiene riesgo por tallas, fragilidad, saturación viral o llegar fuera de temporada, adviértelo claramente.
-2. En `max_recommended_unit_buy_cost` estima cuánto es lo MÁXIMO razonable en {curr} que debería pagar un revendedor por 1 unidad al por mayor en {country_name} para poder revenderlo con margen saludable.
-3. Genera exactamente 3 `follow_up_chips` breves y accionables adaptados específicamente a este producto (ej. dónde venderlo más rápido, con cuántas unidades probar según la Regla 70/30, cómo diferenciarlo o negociar).
+2. En `max_recommended_unit_buy_cost` estima cuánto es lo MÁXIMO razonable en {curr} que debería pagar un revendedor por 1 unidad AL POR MAYOR (por docena o caja) en {country_name} para poder revenderlo con margen saludable frente a los precios actuales de mercado.
+3. CRÍTICO (Promo minorista vs. Mayorista): Muchas capturas de TikTok o redes muestran ofertas al consumidor final (ej. "2x75 Bs", "oferta", "remate unitario"). Si el costo unitario detectado o ingresado supera `max_recommended_unit_buy_cost`, NUNCA pongas `semaphore_status` en "GREEN": usa "YELLOW" (si el producto SÍ tiene buena salida, recomendando contactar al vendedor para pedir precio real por docena/mayorista menor o igual a `max_recommended_unit_buy_cost`) o "RED" (si está demasiado caro para revender).
+4. Genera exactamente 3 `follow_up_chips` breves y accionables adaptados específicamente a este producto (ej. dónde venderlo más rápido, cómo negociar precio por docena con el proveedor, cómo diferenciarlo).
 
 Responde ÚNICAMENTE con un objeto JSON válido con esta estructura exacta:
 {{
@@ -357,7 +358,7 @@ No agregues markdown ni texto fuera del JSON.
         contents.append(prompt)
 
         env_model = os.getenv("GEMINI_MODEL", "").strip()
-        base_models = ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash")
+        base_models = ("gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash")
         candidate_models = tuple(dict.fromkeys(([env_model] if env_model else []) + list(base_models)))
 
         last_error = None
@@ -416,6 +417,18 @@ No agregues markdown ni texto fuera del JSON.
             round(cost_breakdown["unit_cost"] * 1.05, 2) if cost_breakdown else 25.0
         )
 
+        sem_label = str(gemini_payload.get("semaphore_label") or "Evaluación Comercial Lista").strip()
+        sem_summary = str(gemini_payload.get("semaphore_summary") or "").strip()
+
+        # Guardarraíl matemático: si el costo unitario supera el tope mayorista recomendado, no puede ser GREEN directo
+        if mode == "WITH_PRICE" and cost_breakdown and cost_breakdown["unit_cost"] > max_buy * 1.05 and status == "GREEN":
+            status = "YELLOW"
+            sem_label = "Buena salida, pero negocia precio mayorista"
+            sem_summary = (
+                f"{sem_summary} Ojo: el costo actual ({cost_breakdown['unit_cost']:.2f} {curr}/u) parece precio de oferta "
+                f"al detalle; para revender con buen margen busca negociar por docena a máximo {max_buy:.2f} {curr}/u."
+            ).strip()
+
         raw_test_units = gemini_payload.get("suggested_test_units")
         test_units = int(raw_test_units) if isinstance(raw_test_units, (int, float)) and 1 <= int(raw_test_units) <= 500 else 12
 
@@ -447,8 +460,8 @@ No agregues markdown ni texto fuera del JSON.
             "currency_symbol": curr,
             "semaphore": {
                 "status": status,
-                "label": str(gemini_payload.get("semaphore_label") or "Evaluación Comercial Lista").strip(),
-                "summary": str(gemini_payload.get("semaphore_summary") or "").strip(),
+                "label": sem_label,
+                "summary": sem_summary,
             },
             "seasonality": {
                 "current_month": season_ctx["current_month"],

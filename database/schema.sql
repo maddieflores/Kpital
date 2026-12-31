@@ -170,3 +170,12 @@ CREATE TABLE auth_sessions (
     expires_at TIMESTAMPTZ NOT NULL
 );
 CREATE INDEX auth_sessions_user_id_idx ON auth_sessions (user_id);
+
+CREATE TABLE password_reset_tokens (
+    user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    code_hash CHAR(64) NOT NULL,
+    attempts INT NOT NULL DEFAULT 0,
+    requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX password_reset_tokens_expires_idx ON password_reset_tokens (expires_at);

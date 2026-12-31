@@ -7,7 +7,10 @@ import os
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from ai_service.pricing_agent import PricingAgent
@@ -22,12 +25,19 @@ from typing import Optional
 def check_and_init_database(database_url: str) -> None:
     import psycopg2
 
-    migration = Path(__file__).resolve().parents[2] / "database/migrations/004_accounts_and_transactions.sql"
+    migrations_dir = Path(__file__).resolve().parents[2] / "database/migrations"
+    migration_files = [
+        migrations_dir / "004_accounts_and_transactions.sql",
+        migrations_dir / "005_inventory_extensions.sql",
+        migrations_dir / "006_password_reset_tokens.sql",
+    ]
     try:
         with closing(psycopg2.connect(database_url, connect_timeout=15)) as connection:
             connection.autocommit = True
             with connection.cursor() as cursor:
-                cursor.execute(migration.read_text(encoding="utf-8"))
+                for migration in migration_files:
+                    if migration.exists():
+                        cursor.execute(migration.read_text(encoding="utf-8"))
     except psycopg2.Error:
         raise RuntimeError("No se pudo migrar el esquema financiero de PostgreSQL.") from None
 

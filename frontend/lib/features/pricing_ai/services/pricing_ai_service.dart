@@ -174,9 +174,13 @@ class OpportunityAIResult {
 }
 
 class PricingAIService {
-  static const String _backendBaseUrl = String.fromEnvironment(
+  static const String _defaultBackendUrl = String.fromEnvironment(
     'BACKEND_URL',
     defaultValue: 'https://kpital-api.onrender.com',
+  );
+  static const String _backendBaseUrl = String.fromEnvironment(
+    'AI_BACKEND_URL',
+    defaultValue: _defaultBackendUrl,
   );
 
   static const List<String> _monthNames = [
