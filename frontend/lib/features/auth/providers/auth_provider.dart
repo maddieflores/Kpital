@@ -261,9 +261,13 @@ class AuthProvider extends ChangeNotifier {
     }, token: token) != null;
   }
 
-  Future<String?> requestPasswordReset({required String identifier}) async {
+  Future<String?> requestPasswordReset({
+    required String identifier,
+    String channel = 'email',
+  }) async {
     final response = await _post('forgot-password', {
       'identifier': identifier.trim(),
+      'channel': channel,
     });
     if (response == null) return null;
     try {
@@ -272,7 +276,9 @@ class AuthProvider extends ChangeNotifier {
         return data['message'] as String;
       }
     } catch (_) {}
-    return 'Si existe una cuenta asociada, enviamos un código de 6 dígitos a su correo registrado.';
+    return channel == 'whatsapp'
+        ? 'Si existe una cuenta asociada con celular registrado, enviamos un código de 6 dígitos por WhatsApp.'
+        : 'Si existe una cuenta asociada, enviamos un código de 6 dígitos a su correo registrado.';
   }
 
   Future<bool> confirmPasswordReset({
