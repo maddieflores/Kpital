@@ -41,6 +41,7 @@ class PasswordChange(BaseModel):
 
 class ForgotPasswordRequest(BaseModel):
     identifier: str = Field(min_length=1, max_length=255)
+    channel: str = Field(default="email", pattern=r"^(email|whatsapp)$")
 
 
 class ResetPasswordRequest(BaseModel):
@@ -104,6 +105,26 @@ def token_hash(token: str) -> str:
 
 def reset_code_hash(user_id: str, code: str) -> str:
     return hashlib.sha256(f"{user_id}:{code.strip()}".encode("utf-8")).hexdigest()
+
+
+def _normalize_phone_digits(value: str) -> str:
+    digits = re.sub(r"[^0-9]", "", value or "")
+    if len(digits) == 11 and digits.startswith("591"):
+        return digits[3:]
+    return digits
+
+
+def _identifier_phone_candidates(identifier: str) -> tuple[str, ...]:
+    if "@" in identifier:
+        return ()
+    digits = re.sub(r"[^0-9]", "", identifier)
+    if len(digits) < 6:
+        return ()
+    local = _normalize_phone_digits(digits)
+    candidates = {digits, local}
+    if len(local) == 8 and local[0] in ("6", "7"):
+        candidates.add(f"591{local}")
+    return tuple(sorted(candidates))
 
 
 def _has_avatar_column(cursor) -> bool:
@@ -171,26 +192,53 @@ def login(request: Login):
 
 @router.post("/forgot-password")
 def forgot_password(request: ForgotPasswordRequest):
-    if os.getenv("RENDER") and not NotificationService.has_email_provider():
-        raise HTTPException(
-            503,
-            "El envío de correos de recuperación aún no está configurado en el servidor (configura RESEND_API_KEY o SMTP_USER/SMTP_PASSWORD).",
-        )
+    channel = request.channel
+    if os.getenv("RENDER"):
+        if channel == "email" and not NotificationService.has_email_provider():
+            raise HTTPException(
+                503,
+                "El envío de correos aún no está configurado en el servidor (configura BREVO_API_KEY + BREVO_FROM_EMAIL o RESEND_API_KEY en Render).",
+            )
+        if channel == "whatsapp" and not NotificationService.has_whatsapp_provider():
+            raise HTTPException(
+                503,
+                "El envío por WhatsApp aún no está configurado en el servidor (configura WHATSAPP_CLOUD_API_TOKEN y WHATSAPP_PHONE_NUMBER_ID en Render).",
+            )
 
     identifier = request.identifier.strip().lower()
+    phone_candidates = _identifier_phone_candidates(identifier)
     generic_response = {
         "status": "ok",
-        "message": "Si existe una cuenta asociada, enviamos un código de 6 dígitos a su correo registrado.",
+        "channel": channel,
+        "message": (
+            "Si existe una cuenta asociada con celular registrado, enviamos un código de 6 dígitos por WhatsApp."
+            if channel == "whatsapp"
+            else "Si existe una cuenta asociada, enviamos un código de 6 dígitos a su correo registrado."
+        ),
     }
 
     with database_cursor() as cursor:
         cursor.execute("DELETE FROM public.password_reset_tokens WHERE expires_at <= now()")
-        cursor.execute(
-            "SELECT id, username, full_name, email FROM public.users WHERE LOWER(email) = %s OR LOWER(username) = %s",
-            (identifier, identifier),
-        )
+        if phone_candidates:
+            cursor.execute(
+                """SELECT id, username, full_name, email, phone_number
+                   FROM public.users
+                   WHERE LOWER(email) = %s
+                      OR LOWER(username) = %s
+                      OR regexp_replace(COALESCE(phone_number, ''), '[^0-9]', '', 'g') = ANY(%s)""",
+                (identifier, identifier, list(phone_candidates)),
+            )
+        else:
+            cursor.execute(
+                "SELECT id, username, full_name, email, phone_number FROM public.users WHERE LOWER(email) = %s OR LOWER(username) = %s",
+                (identifier, identifier),
+            )
         user = cursor.fetchone()
-        if not user or not user.get("email"):
+        if not user:
+            return generic_response
+        if channel == "email" and not user.get("email"):
+            return generic_response
+        if channel == "whatsapp" and not (user.get("phone_number") or "").strip():
             return generic_response
 
         cursor.execute(
@@ -214,17 +262,29 @@ def forgot_password(request: ForgotPasswordRequest):
             (user["id"], hashed),
         )
 
-        delivery = NotificationService.send_email_code(
-            to_email=user["email"],
-            code=code,
-            user_name=user.get("full_name") or user["username"],
-            username=user["username"],
-        )
-        if delivery.get("status") == "error":
-            raise HTTPException(
-                502,
-                "No se pudo enviar el correo de recuperación. Verifica las credenciales de correo en el servidor.",
+        if channel == "whatsapp":
+            delivery = NotificationService.send_whatsapp_code(
+                phone_number=user["phone_number"],
+                code=code,
+                user_name=user.get("full_name") or user["username"],
             )
+            if delivery.get("status") == "error":
+                raise HTTPException(
+                    502,
+                    "No se pudo enviar el mensaje de WhatsApp. Verifica las credenciales de Meta en el servidor.",
+                )
+        else:
+            delivery = NotificationService.send_email_code(
+                to_email=user["email"],
+                code=code,
+                user_name=user.get("full_name") or user["username"],
+                username=user["username"],
+            )
+            if delivery.get("status") == "error":
+                raise HTTPException(
+                    502,
+                    "No se pudo enviar el correo de recuperación. Verifica las credenciales de correo en el servidor.",
+                )
 
     return generic_response
 
@@ -232,18 +292,32 @@ def forgot_password(request: ForgotPasswordRequest):
 @router.post("/reset-password")
 def reset_password(request: ResetPasswordRequest):
     identifier = request.identifier.strip().lower()
+    phone_candidates = _identifier_phone_candidates(identifier)
     with database_cursor() as cursor:
         avatar_col = ", u.avatar_url" if _has_avatar_column(cursor) else ""
         u_cols = ", ".join(f"u.{c}" for c in USER_COLUMNS.split(", "))
-        cursor.execute(
-            f"""SELECT {u_cols}{avatar_col},
-                       t.code_hash, t.attempts, (t.expires_at > now()) AS is_valid
-                FROM public.users u
-                LEFT JOIN public.password_reset_tokens t ON t.user_id = u.id
-                WHERE LOWER(u.email) = %s OR LOWER(u.username) = %s
-                FOR UPDATE OF u""",
-            (identifier, identifier),
-        )
+        if phone_candidates:
+            cursor.execute(
+                f"""SELECT {u_cols}{avatar_col},
+                           t.code_hash, t.attempts, (t.expires_at > now()) AS is_valid
+                    FROM public.users u
+                    LEFT JOIN public.password_reset_tokens t ON t.user_id = u.id
+                    WHERE LOWER(u.email) = %s
+                       OR LOWER(u.username) = %s
+                       OR regexp_replace(COALESCE(u.phone_number, ''), '[^0-9]', '', 'g') = ANY(%s)
+                    FOR UPDATE OF u""",
+                (identifier, identifier, list(phone_candidates)),
+            )
+        else:
+            cursor.execute(
+                f"""SELECT {u_cols}{avatar_col},
+                           t.code_hash, t.attempts, (t.expires_at > now()) AS is_valid
+                    FROM public.users u
+                    LEFT JOIN public.password_reset_tokens t ON t.user_id = u.id
+                    WHERE LOWER(u.email) = %s OR LOWER(u.username) = %s
+                    FOR UPDATE OF u""",
+                (identifier, identifier),
+            )
         user = cursor.fetchone()
         if not user or not user["code_hash"] or not user["is_valid"]:
             if user and user["code_hash"] and not user["is_valid"]:

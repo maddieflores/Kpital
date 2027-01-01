@@ -32,6 +32,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _isLoading = false;
   bool _obscureNewPassword = true;
   bool _obscureConfirmPassword = true;
+  String _channel = 'email'; // 'email' | 'whatsapp'
   int _resendCooldown = 0;
   Timer? _cooldownTimer;
   String? _statusBannerText;
@@ -74,7 +75,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     if (identifier.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Ingresa el correo o nombre de usuario de tu cuenta.'),
+          content: Text('Ingresa el correo, usuario o celular de tu cuenta.'),
           backgroundColor: _primaryPurple,
         ),
       );
@@ -83,7 +84,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
     setState(() => _isLoading = true);
     final authProvider = context.read<AuthProvider>();
-    final message = await authProvider.requestPasswordReset(identifier: identifier);
+    final message = await authProvider.requestPasswordReset(
+      identifier: identifier,
+      channel: _channel,
+    );
 
     if (!mounted) return;
     setState(() => _isLoading = false);
@@ -114,13 +118,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
     if (identifier.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ingresa tu correo o nombre de usuario.')),
+        const SnackBar(content: Text('Ingresa tu correo, usuario o celular registrado.')),
       );
       return;
     }
     if (code.length != 6 || int.tryParse(code) == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ingresa el código numérico de 6 dígitos que llegó a tu correo.')),
+        SnackBar(
+          content: Text(
+            _channel == 'whatsapp'
+                ? 'Ingresa el código numérico de 6 dígitos que llegó a tu WhatsApp.'
+                : 'Ingresa el código numérico de 6 dígitos que llegó a tu correo.',
+          ),
+        ),
       );
       return;
     }
@@ -252,8 +262,10 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               const SizedBox(height: 8),
               Text(
                 _codeSent
-                    ? 'Revisa la bandeja de entrada (y Spam) del correo con el que registraste tu cuenta.'
-                    : 'Escribe el correo electrónico o usuario con el que creaste tu cuenta y te enviaremos un código de 6 dígitos.',
+                    ? (_channel == 'whatsapp'
+                        ? 'Revisa tus mensajes de WhatsApp en el número celular registrado en tu cuenta.'
+                        : 'Revisa la bandeja de entrada (y Spam) del correo con el que registraste tu cuenta.')
+                    : 'Escribe tu correo electrónico, usuario o número celular registrado y elige por dónde recibir tu código de 6 dígitos.',
                 style: const TextStyle(
                   fontSize: 14,
                   height: 1.4,
@@ -274,11 +286,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.mark_email_read_outlined, color: _primaryPurple, size: 22),
+                      Icon(
+                        _channel == 'whatsapp'
+                            ? Icons.chat_outlined
+                            : Icons.mark_email_read_outlined,
+                        color: _primaryPurple,
+                        size: 22,
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          '$_statusBannerText El correo también te recordará tu nombre de usuario exacto.',
+                          _channel == 'whatsapp'
+                              ? _statusBannerText!
+                              : '$_statusBannerText El correo también te recordará tu nombre de usuario exacto.',
                           style: const TextStyle(
                             fontSize: 13,
                             height: 1.4,
@@ -294,7 +314,75 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               ],
 
               const Text(
-                'Usuario o correo registrado',
+                '¿Dónde quieres recibir el código?',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF1E1A29),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: ChoiceChip(
+                      label: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.email_outlined, size: 18),
+                          SizedBox(width: 6),
+                          Text('Correo'),
+                        ],
+                      ),
+                      selected: _channel == 'email',
+                      selectedColor: const Color(0xFFEDE5F8),
+                      checkmarkColor: _primaryPurple,
+                      labelStyle: TextStyle(
+                        color: _channel == 'email' ? _primaryPurple : const Color(0xFF4A4458),
+                        fontWeight: FontWeight.w600,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color: _channel == 'email' ? _primaryPurple : const Color(0xFFE5E0EC),
+                        ),
+                      ),
+                      onSelected: _isLoading ? null : (_) => setState(() => _channel = 'email'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ChoiceChip(
+                      label: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.chat_outlined, size: 18),
+                          SizedBox(width: 6),
+                          Text('WhatsApp'),
+                        ],
+                      ),
+                      selected: _channel == 'whatsapp',
+                      selectedColor: const Color(0xFFEDE5F8),
+                      checkmarkColor: _primaryPurple,
+                      labelStyle: TextStyle(
+                        color: _channel == 'whatsapp' ? _primaryPurple : const Color(0xFF4A4458),
+                        fontWeight: FontWeight.w600,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        side: BorderSide(
+                          color: _channel == 'whatsapp' ? _primaryPurple : const Color(0xFFE5E0EC),
+                        ),
+                      ),
+                      onSelected: _isLoading ? null : (_) => setState(() => _channel = 'whatsapp'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+
+              const Text(
+                'Correo, usuario o celular registrado',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
@@ -305,8 +393,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               TextField(
                 controller: _identifierController,
                 enabled: !_isLoading,
-                keyboardType: TextInputType.emailAddress,
-                decoration: _inputDecoration(hintText: 'ejemplo@correo.com'),
+                keyboardType: _channel == 'whatsapp'
+                    ? TextInputType.phone
+                    : TextInputType.emailAddress,
+                decoration: _inputDecoration(
+                  hintText: _channel == 'whatsapp'
+                      ? 'Ej: 71234567 o ejemplo@correo.com'
+                      : 'ejemplo@correo.com o 71234567',
+                ),
               ),
 
               if (!_codeSent) ...[
@@ -331,9 +425,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                             height: 24,
                             child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
                           )
-                        : const Text(
-                            'Enviar código al correo',
-                            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                        : Text(
+                            _channel == 'whatsapp'
+                                ? 'Enviar código por WhatsApp'
+                                : 'Enviar código al correo',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                           ),
                   ),
                 ),

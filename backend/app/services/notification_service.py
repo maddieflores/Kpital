@@ -1,7 +1,8 @@
 """
 Servicio de Notificaciones y Mensajería para Kpital
 Soporta:
-1. Email vía Resend API (Gratuito 3,000 emails/mes) y fallback SMTP (Gmail)
+1. Email vía Brevo HTTP API (300/día gratis, funciona en Render Free sobre HTTPS sin dominio propio),
+   Resend API (HTTPS) y fallback SMTP (solo local o planes pagos)
 2. WhatsApp vía Meta WhatsApp Cloud API
 """
 
@@ -24,10 +25,18 @@ _OTP_CACHE: Dict[str, Dict[str, Any]] = {}
 class NotificationService:
     @staticmethod
     def has_email_provider() -> bool:
+        brevo_key = os.getenv("BREVO_API_KEY", "").strip()
+        brevo_from = os.getenv("BREVO_FROM_EMAIL", "").strip()
         resend_key = os.getenv("RESEND_API_KEY", "").strip()
         smtp_user = os.getenv("SMTP_USER", "").strip()
         smtp_pass = os.getenv("SMTP_PASSWORD", "").strip()
-        return bool(resend_key or (smtp_user and smtp_pass))
+        return bool((brevo_key and brevo_from) or resend_key or (smtp_user and smtp_pass))
+
+    @staticmethod
+    def has_whatsapp_provider() -> bool:
+        token = os.getenv("WHATSAPP_CLOUD_API_TOKEN", "").strip()
+        phone_id = os.getenv("WHATSAPP_PHONE_NUMBER_ID", "").strip()
+        return bool(token and phone_id)
 
     @classmethod
     def generate_code(cls, target: str, user_name: str = "Usuario") -> str:
@@ -108,10 +117,41 @@ class NotificationService:
         </div>
         """
 
+        brevo_api_key = os.getenv("BREVO_API_KEY", "").strip()
+        brevo_from_email = os.getenv("BREVO_FROM_EMAIL", "").strip()
+        brevo_from_name = os.getenv("BREVO_FROM_NAME", "Kpital").strip() or "Kpital"
+
+        # 1. Intentar con Brevo HTTP API (funciona en Render Free sobre HTTPS 443, sin dominio propio)
+        if brevo_api_key and brevo_from_email:
+            try:
+                payload = json.dumps({
+                    "sender": {"name": brevo_from_name, "email": brevo_from_email},
+                    "to": [{"email": to_email, "name": user_name or "Usuario"}],
+                    "subject": subject,
+                    "htmlContent": html_content,
+                }).encode("utf-8")
+                req = urllib.request.Request(
+                    "https://api.brevo.com/v3/smtp/email",
+                    data=payload,
+                    headers={
+                        "api-key": brevo_api_key,
+                        "accept": "application/json",
+                        "content-type": "application/json",
+                        "User-Agent": "KpitalBackend/1.0",
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=10) as res:
+                    body = res.read().decode("utf-8", errors="replace")
+                    if res.status in (200, 201, 202):
+                        return {"status": "success", "provider": "brevo", "data": json.loads(body)}
+            except Exception as exc:
+                print(f"[Brevo Error] {type(exc).__name__}: {exc}")
+
         resend_api_key = os.getenv("RESEND_API_KEY", "").strip()
         resend_from = os.getenv("RESEND_FROM_EMAIL", "Kpital <onboarding@resend.dev>").strip()
 
-        # 1. Intentar con Resend API
+        # 2. Intentar con Resend API (HTTPS 443)
         if resend_api_key:
             try:
                 payload = json.dumps({
@@ -215,8 +255,12 @@ class NotificationService:
             except Exception as exc:
                 print(f"[WhatsApp Error] {type(exc).__name__}: {exc}")
 
-        return {
-            "status": "simulated",
-            "provider": "console",
-            "wa_link": f"https://wa.me/{clean_phone}?text={urllib.parse.quote(message_text)}",
-        }
+        if not os.getenv("RENDER"):
+            print(f"\n[KPITAL WHATSAPP LOCAL] Para: {clean_phone} | Código: {code}\n")
+            return {
+                "status": "simulated",
+                "provider": "console",
+                "wa_link": f"https://wa.me/{clean_phone}?text={urllib.parse.quote(message_text)}",
+            }
+
+        return {"status": "error", "provider": "none"}
