@@ -281,6 +281,17 @@ class AuthProvider extends ChangeNotifier {
         : 'Si existe una cuenta asociada, enviamos un código de 6 dígitos a su correo registrado.';
   }
 
+  Future<bool> verifyPasswordResetCode({
+    required String identifier,
+    required String code,
+  }) async {
+    final response = await _post('verify-reset-code', {
+      'identifier': identifier.trim(),
+      'code': code.trim(),
+    });
+    return response != null;
+  }
+
   Future<bool> confirmPasswordReset({
     required String identifier,
     required String code,

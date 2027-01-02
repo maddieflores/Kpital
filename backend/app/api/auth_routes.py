@@ -44,6 +44,11 @@ class ForgotPasswordRequest(BaseModel):
     channel: str = Field(default="email", pattern=r"^(email|whatsapp)$")
 
 
+class VerifyResetCodeRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=255)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
 class ResetPasswordRequest(BaseModel):
     identifier: str = Field(min_length=1, max_length=255)
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
@@ -287,6 +292,59 @@ def forgot_password(request: ForgotPasswordRequest):
                 )
 
     return generic_response
+
+
+@router.post("/verify-reset-code")
+def verify_reset_code(request: VerifyResetCodeRequest):
+    identifier = request.identifier.strip().lower()
+    phone_candidates = _identifier_phone_candidates(identifier)
+    with database_cursor() as cursor:
+        if phone_candidates:
+            cursor.execute(
+                """SELECT u.id, t.code_hash, t.attempts, (t.expires_at > now()) AS is_valid
+                   FROM public.users u
+                   LEFT JOIN public.password_reset_tokens t ON t.user_id = u.id
+                   WHERE LOWER(u.email) = %s
+                      OR LOWER(u.username) = %s
+                      OR regexp_replace(COALESCE(u.phone_number, ''), '[^0-9]', '', 'g') = ANY(%s)
+                   FOR UPDATE OF u""",
+                (identifier, identifier, list(phone_candidates)),
+            )
+        else:
+            cursor.execute(
+                """SELECT u.id, t.code_hash, t.attempts, (t.expires_at > now()) AS is_valid
+                   FROM public.users u
+                   LEFT JOIN public.password_reset_tokens t ON t.user_id = u.id
+                   WHERE LOWER(u.email) = %s OR LOWER(u.username) = %s
+                   FOR UPDATE OF u""",
+                (identifier, identifier),
+            )
+        user = cursor.fetchone()
+        if not user or not user["code_hash"] or not user["is_valid"]:
+            if user and user["code_hash"] and not user["is_valid"]:
+                cursor.execute("DELETE FROM public.password_reset_tokens WHERE user_id = %s", (user["id"],))
+                cursor.connection.commit()
+            raise HTTPException(400, "El código es inválido o ha expirado. Solicita uno nuevo.")
+
+        if user["attempts"] >= 5:
+            cursor.execute("DELETE FROM public.password_reset_tokens WHERE user_id = %s", (user["id"],))
+            cursor.connection.commit()
+            raise HTTPException(400, "Demasiados intentos fallidos. Solicita un nuevo código.")
+
+        expected = reset_code_hash(str(user["id"]), request.code)
+        if not hmac.compare_digest(expected, user["code_hash"].strip()):
+            next_attempts = user["attempts"] + 1
+            if next_attempts >= 5:
+                cursor.execute("DELETE FROM public.password_reset_tokens WHERE user_id = %s", (user["id"],))
+            else:
+                cursor.execute(
+                    "UPDATE public.password_reset_tokens SET attempts = %s WHERE user_id = %s",
+                    (next_attempts, user["id"]),
+                )
+            cursor.connection.commit()
+            raise HTTPException(400, "El código de verificación es incorrecto.")
+
+        return {"status": "ok", "message": "Código verificado correctamente."}
 
 
 @router.post("/reset-password")
