@@ -4,25 +4,22 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
+import 'core/routing/app_routes.dart';
+import 'core/routing/url_strategy.dart';
 import 'core/services/notification_service.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/kpital_logo.dart';
 import 'core/widgets/user_avatar.dart';
-import 'features/splash/splash_screen.dart';
 import 'features/pricing_ai/pricing_calculator_screen.dart';
-import 'features/profile/profile_screen.dart';
 import 'features/accounts/providers/accounts_provider.dart';
-import 'features/accounts/screens/accounts_manager_screen.dart';
 import 'features/accounts/widgets/create_edit_account_sheet.dart';
 import 'features/accounts/widgets/transfer_funds_sheet.dart';
 import 'features/transactions/providers/transactions_provider.dart';
-import 'features/transactions/screens/transactions_screen.dart';
 import 'features/transactions/widgets/record_income_sheet.dart';
 import 'features/transactions/widgets/record_expense_sheet.dart';
 import 'features/debts/providers/debts_provider.dart';
 import 'features/debts/screens/debts_screen.dart';
 import 'features/inventory/providers/inventory_provider.dart';
-import 'features/inventory/screens/inventory_screen.dart';
 import 'features/inventory/widgets/quick_sale_sheet.dart';
 import 'features/ads/providers/ads_provider.dart';
 import 'features/auth/providers/auth_provider.dart';
@@ -30,6 +27,7 @@ import 'features/pricing_ai/screens/seasonal_trends_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  configureUrlStrategy();
 
   // Inicializar localización para formateo de fechas
   try {
@@ -48,11 +46,15 @@ void main() async {
     debugPrint("Error inicializando notificaciones: $e");
   }
 
+  // Restaurar sesión antes de montar la app para que en Web la recarga respete la ruta actual
+  final authProvider = AuthProvider(autoInit: false);
+  await authProvider.initialize();
+
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
-        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
         ChangeNotifierProxyProvider<AuthProvider, AccountsProvider>(
           create: (_) => AccountsProvider(),
           update: (_, auth, accounts) => (accounts ?? AccountsProvider())
@@ -84,7 +86,23 @@ void main() async {
 }
 
 class KpitalApp extends StatelessWidget {
-  const KpitalApp({super.key});
+  final String? initialRoute;
+  final bool? initialIsLoggedIn;
+
+  const KpitalApp({
+    super.key,
+    this.initialRoute,
+    this.initialIsLoggedIn,
+  });
+
+  bool _resolveIsLoggedIn(BuildContext context) {
+    if (initialIsLoggedIn != null) return initialIsLoggedIn!;
+    try {
+      return Provider.of<AuthProvider>(context, listen: false).isLoggedIn;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,13 +112,20 @@ class KpitalApp extends StatelessWidget {
       title: 'Kpital · Tu capital, en calma',
       debugShowCheckedModeBanner: false,
       theme: themeProvider.themeData,
-      home: const SplashScreen(),
+      initialRoute: initialRoute,
+      onGenerateInitialRoutes: (routeName) => AppRouter.generateInitialRoutes(
+        routeName,
+        isLoggedIn: _resolveIsLoggedIn(context),
+      ),
+      onGenerateRoute: AppRouter.generateRoute,
     );
   }
 }
 
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({super.key});
+  final int initialIndex;
+
+  const MainNavigationScreen({super.key, this.initialIndex = 0});
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
@@ -108,13 +133,14 @@ class MainNavigationScreen extends StatefulWidget {
 
 class _MainNavigationScreenState extends State<MainNavigationScreen>
     with WidgetsBindingObserver {
-  int _currentIndex = 0;
+  late int _currentIndex;
   Timer? _syncTimer;
   bool _syncing = false;
 
   @override
   void initState() {
     super.initState();
+    _currentIndex = widget.initialIndex.clamp(0, _screens.length - 1);
     WidgetsBinding.instance.addObserver(this);
     _syncTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -189,7 +215,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen>
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
-        onDestinationSelected: (index) => setState(() => _currentIndex = index),
+        onDestinationSelected: (index) {
+          setState(() => _currentIndex = index);
+          AppRouter.syncWebUrl(AppRoutes.mainTabRoutes[index], replace: true);
+        },
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.account_balance_wallet_outlined),
@@ -222,31 +251,19 @@ class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
 
   void _openProfile(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const ProfileScreen()),
-    );
+    Navigator.pushNamed(context, AppRoutes.profile);
   }
 
   void _openAccountsManager(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const AccountsManagerScreen()),
-    );
+    Navigator.pushNamed(context, AppRoutes.accounts);
   }
 
   void _openTransactions(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const TransactionsScreen()),
-    );
+    Navigator.pushNamed(context, AppRoutes.transactions);
   }
 
   void _openInventory(BuildContext context) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const InventoryScreen()),
-    );
+    Navigator.pushNamed(context, AppRoutes.inventory);
   }
 
   @override

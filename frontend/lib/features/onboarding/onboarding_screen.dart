@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../core/routing/app_routes.dart';
 import '../../core/widgets/kpital_logo.dart';
-import '../auth/welcome_screen.dart';
 import 'widgets/onboarding_illustrations.dart';
 
 /// Modelo de datos para las diapositivas de Onboarding
@@ -71,25 +71,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   void _goToWelcome() {
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 400),
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            const WelcomeScreen(),
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(1, 0),
-              end: Offset.zero,
-            ).animate(CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutCubic,
-            )),
-            child: child,
-          );
-        },
-      ),
-    );
+    Navigator.of(context).pushReplacementNamed(AppRoutes.welcome);
   }
 
   @override

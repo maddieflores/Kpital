@@ -1,19 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/routing/app_routes.dart';
 import '../../core/services/biometric_service.dart';
 import '../../core/services/notification_service.dart';
 import '../../core/theme/app_design_tokens.dart';
 import '../../core/theme/theme_provider.dart';
-import '../accounts/screens/accounts_manager_screen.dart';
 import '../ads/providers/ads_provider.dart';
-import '../appearance/screens/appearance_screen.dart';
 import '../auth/providers/auth_provider.dart';
-import '../auth/welcome_screen.dart';
-import '../inventory/screens/inventory_screen.dart';
-import '../transactions/screens/expenses_analytics_screen.dart';
-import '../transactions/screens/transactions_screen.dart';
 import '../../core/widgets/user_avatar.dart';
-import 'screens/user_profile_details_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -77,8 +71,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (shouldLogout == true && context.mounted) {
       final navigator = Navigator.of(context);
       await authProv.logout();
-      navigator.pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const WelcomeScreen()),
+      navigator.pushNamedAndRemoveUntil(
+        AppRoutes.welcome,
         (route) => false,
       );
     }
@@ -113,12 +107,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             color: Colors.transparent,
             child: InkWell(
               onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const UserProfileDetailsScreen(),
-                  ),
-                );
+                Navigator.pushNamed(context, AppRoutes.profileDetails);
               },
               borderRadius: BorderRadius.circular(24),
               child: Container(
@@ -271,10 +260,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   subtitle: Text("Efectivo, bancos y bóvedas protegidas", style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 14),
                   onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const AccountsManagerScreen()),
-                    );
+                    Navigator.pushNamed(context, AppRoutes.accounts);
                   },
                 ),
                 Divider(height: 1, indent: 64, color: tokens.isDark ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.05)),
@@ -293,10 +279,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   subtitle: Text("Historial de ingresos, gastos y transferencias", style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 14),
                   onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const TransactionsScreen()),
-                    );
+                    Navigator.pushNamed(context, AppRoutes.transactions);
                   },
                 ),
                 Divider(height: 1, indent: 64, color: tokens.isDark ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.05)),
@@ -315,10 +298,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   subtitle: Text("Desglose mensual de gastos fijos y hormiga", style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 14),
                   onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const ExpensesAnalyticsScreen()),
-                    );
+                    Navigator.pushNamed(context, AppRoutes.analytics);
                   },
                 ),
                 Divider(height: 1, indent: 64, color: tokens.isDark ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.05)),
@@ -337,10 +317,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   subtitle: Text("Lotes mayoristas, escandallo, docenas y stock", style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 14),
                   onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const InventoryScreen()),
-                    );
+                    Navigator.pushNamed(context, AppRoutes.inventory);
                   },
                 ),
                 Divider(height: 1, indent: 64, color: tokens.isDark ? Colors.white.withOpacity(0.08) : Colors.black.withOpacity(0.05)),
@@ -359,12 +336,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   subtitle: Text("${currentIdentity.name} • Colores y fondos", style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
                   trailing: const Icon(Icons.arrow_forward_ios, size: 14),
                   onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const AppearanceScreen(),
-                      ),
-                    );
+                    Navigator.pushNamed(context, AppRoutes.appearance);
                   },
                 ),
               ],
@@ -409,12 +381,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     subtitle: Text('Foto, datos personales y seguridad', style: TextStyle(color: tokens.textSecondary, fontSize: 12)),
                     trailing: const Icon(Icons.arrow_forward_ios, size: 14),
                     onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const UserProfileDetailsScreen(),
-                        ),
-                      );
+                      Navigator.pushNamed(context, AppRoutes.profileDetails);
                     },
                   ),
                 // Opción de Huella Digital (Solo visible en dispositivos móviles con hardware)

@@ -1,10 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/routing/app_routes.dart';
 import '../../core/widgets/kpital_logo.dart';
-import '../onboarding/onboarding_screen.dart';
 import '../auth/providers/auth_provider.dart';
-import '../../main.dart';
 
 /// Pantalla 1: Splash Screen
 /// Incorpora el logo oficial "K Ascendente" en squircle Violeta Premium #8261B8
@@ -52,20 +51,12 @@ class _SplashScreenState extends State<SplashScreen>
   void _goToNext() {
     if (!mounted) return;
     _navigationTimer?.cancel();
-    final auth = Provider.of<AuthProvider>(context, listen: false);
-    final targetWidget = auth.isLoggedIn
-        ? const MainNavigationScreen()
-        : const OnboardingScreen();
-
-    Navigator.of(context).pushReplacement(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 600),
-        pageBuilder: (context, animation, secondaryAnimation) => targetWidget,
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(opacity: animation, child: child);
-        },
-      ),
-    );
+    bool isLoggedIn = false;
+    try {
+      isLoggedIn = Provider.of<AuthProvider>(context, listen: false).isLoggedIn;
+    } catch (_) {}
+    final targetRoute = isLoggedIn ? AppRoutes.dashboard : AppRoutes.onboarding;
+    Navigator.of(context).pushReplacementNamed(targetRoute);
   }
 
   @override

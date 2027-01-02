@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/routing/app_routes.dart';
 import '../../core/services/biometric_service.dart';
 import '../../core/widgets/kpital_logo.dart';
 import 'providers/auth_provider.dart';
-import 'forgot_password_screen.dart';
-import 'register_screen.dart';
-import '../../main.dart';
 
 /// Pantalla 4A: Login / Iniciar sesión
 class LoginScreen extends StatefulWidget {
@@ -164,25 +162,20 @@ class _LoginScreenState extends State<LoginScreen> {
     );
 
     // Navegar directamente al Dashboard
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRoutes.dashboard,
       (route) => false,
     );
   }
 
   void _goToRegister() {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const RegisterScreen()),
-    );
+    Navigator.of(context).pushReplacementNamed(AppRoutes.register);
   }
 
   void _goToForgotPassword() {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ForgotPasswordScreen(
-          initialIdentifier: _emailPhoneController.text.trim(),
-        ),
-      ),
+    Navigator.of(context).pushNamed(
+      AppRoutes.forgotPassword,
+      arguments: _emailPhoneController.text.trim(),
     );
   }
 

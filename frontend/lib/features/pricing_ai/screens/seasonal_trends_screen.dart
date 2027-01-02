@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/routing/app_routes.dart';
 import '../../../core/theme/app_design_tokens.dart';
 import '../../ads/widgets/ad_banner_widget.dart';
-import '../pricing_calculator_screen.dart';
 import '../services/pricing_ai_service.dart';
 
 class SeasonalTrendsScreen extends StatefulWidget {
@@ -523,12 +523,7 @@ class _SeasonalProductCard extends StatelessWidget {
             tooltip: 'Evaluar precio con IA',
             icon: Icon(Icons.auto_awesome, color: primaryColor, size: 20),
             onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const PricingCalculatorScreen(),
-                ),
-              );
+              Navigator.pushNamed(context, AppRoutes.pricingCalculator);
             },
           ),
         ],
