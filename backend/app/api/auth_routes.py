@@ -112,10 +112,14 @@ def reset_code_hash(user_id: str, code: str) -> str:
     return hashlib.sha256(f"{user_id}:{code.strip()}".encode("utf-8")).hexdigest()
 
 
+_COUNTRY_DIAL_CODES = ("591", "593", "595", "598", "54", "51", "56", "57", "52", "34", "1")
+
+
 def _normalize_phone_digits(value: str) -> str:
     digits = re.sub(r"[^0-9]", "", value or "")
-    if len(digits) == 11 and digits.startswith("591"):
-        return digits[3:]
+    for code in _COUNTRY_DIAL_CODES:
+        if digits.startswith(code) and len(digits) - len(code) >= 7:
+            return digits[len(code):]
     return digits
 
 
