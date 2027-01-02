@@ -1,23 +1,18 @@
 import 'package:flutter/material.dart';
+import '../../core/routing/app_routes.dart';
 import '../../core/widgets/kpital_logo.dart';
 import '../onboarding/widgets/onboarding_illustrations.dart';
-import 'login_screen.dart';
-import 'register_screen.dart';
 
 /// Pantalla 3: Bienvenida a Kpital
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
   void _goToLogin(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-    );
+    Navigator.of(context).pushNamed(AppRoutes.login);
   }
 
   void _goToRegister(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const RegisterScreen()),
-    );
+    Navigator.of(context).pushNamed(AppRoutes.register);
   }
 
   @override

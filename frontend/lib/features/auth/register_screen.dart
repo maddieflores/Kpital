@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/routing/app_routes.dart';
 import '../../core/widgets/kpital_logo.dart';
-import 'login_screen.dart';
 import 'providers/auth_provider.dart';
-import '../../main.dart';
 
 /// Pantalla 4B: Registro / Crear cuenta
 class RegisterScreen extends StatefulWidget {
@@ -59,16 +58,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
       messenger.showSnackBar(SnackBar(content: Text(auth.errorMessage ?? 'No se pudo crear la cuenta.')));
       return;
     }
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRoutes.dashboard,
       (route) => false,
     );
   }
 
   void _goToLogin() {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
-    );
+    Navigator.of(context).pushReplacementNamed(AppRoutes.login);
   }
 
   void _showTermsDialog() {

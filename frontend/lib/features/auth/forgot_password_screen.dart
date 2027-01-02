@@ -2,9 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import '../../core/routing/app_routes.dart';
 import '../../core/services/biometric_service.dart';
 import '../../core/widgets/kpital_logo.dart';
-import '../../main.dart';
 import 'providers/auth_provider.dart';
 
 enum _RecoveryStep { requestCode, verifyCode, newPassword }
@@ -300,8 +300,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       ),
     );
 
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRoutes.dashboard,
       (route) => false,
     );
   }

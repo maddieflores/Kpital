@@ -113,14 +113,21 @@ class AuthProvider extends ChangeNotifier {
   UserModel _currentUser = _guest;
   String? _token;
   String? errorMessage;
+  Future<void>? _initFuture;
 
   UserModel get currentUser => _currentUser;
   bool get isLoggedIn => _token != null;
   String? get token => _token;
   bool get isOwner => isLoggedIn && _currentUser.isOwner;
 
-  AuthProvider() {
-    _initAuth();
+  AuthProvider({bool autoInit = true}) {
+    if (autoInit) {
+      initialize();
+    }
+  }
+
+  Future<void> initialize() {
+    return _initFuture ??= _initAuth();
   }
 
   Future<void> _initAuth() async {
