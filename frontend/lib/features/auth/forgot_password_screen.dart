@@ -25,10 +25,32 @@ class ForgotPasswordScreen extends StatefulWidget {
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
 
+class _CountryDialCode {
+  final String flag;
+  final String name;
+  final String dialCode;
+
+  const _CountryDialCode(this.flag, this.name, this.dialCode);
+}
+
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   static const _primaryPurple = Color(0xFF8261B8);
+  static const List<_CountryDialCode> _countryCodes = [
+    _CountryDialCode('🇧🇴', 'Bolivia', '+591'),
+    _CountryDialCode('🇦🇷', 'Argentina', '+54'),
+    _CountryDialCode('🇵🇪', 'Perú', '+51'),
+    _CountryDialCode('🇨🇱', 'Chile', '+56'),
+    _CountryDialCode('🇨🇴', 'Colombia', '+57'),
+    _CountryDialCode('🇲🇽', 'México', '+52'),
+    _CountryDialCode('🇪🇨', 'Ecuador', '+593'),
+    _CountryDialCode('🇵🇾', 'Paraguay', '+595'),
+    _CountryDialCode('🇺🇾', 'Uruguay', '+598'),
+    _CountryDialCode('🇪🇸', 'España', '+34'),
+    _CountryDialCode('🇺🇸', 'EE.UU.', '+1'),
+  ];
 
   late final TextEditingController _identifierController;
+  final _phoneController = TextEditingController();
   final _codeController = TextEditingController();
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
@@ -38,9 +60,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   bool _obscureNewPassword = true;
   bool _obscureConfirmPassword = true;
   String _channel = 'email'; // 'email' | 'whatsapp'
+  String _selectedDialCode = '+591';
   int _resendCooldown = 0;
   Timer? _cooldownTimer;
   String? _statusBannerText;
+
+  String get _activeIdentifier {
+    if (_channel == 'whatsapp') {
+      final digits = _phoneController.text.replaceAll(RegExp(r'[^0-9]'), '');
+      if (digits.isEmpty) return '';
+      return '$_selectedDialCode$digits';
+    }
+    return _identifierController.text.trim();
+  }
 
   @override
   void initState() {
@@ -52,6 +84,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   void dispose() {
     _cooldownTimer?.cancel();
     _identifierController.dispose();
+    _phoneController.dispose();
     _codeController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
@@ -87,8 +120,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _sendCode() async {
-    final identifier = _identifierController.text.trim();
-    if (identifier.isEmpty) {
+    final identifier = _activeIdentifier;
+    if (_channel == 'whatsapp') {
+      final phoneDigits = _phoneController.text.replaceAll(RegExp(r'[^0-9]'), '');
+      if (phoneDigits.length < 7) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Ingresa un número de celular válido (solo números).'),
+            backgroundColor: _primaryPurple,
+          ),
+        );
+        return;
+      }
+    } else if (identifier.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Ingresa el correo, usuario o celular de tu cuenta.'),
@@ -127,12 +171,18 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _verifyCode() async {
-    final identifier = _identifierController.text.trim();
+    final identifier = _activeIdentifier;
     final code = _codeController.text.trim();
 
     if (identifier.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Primero ingresa tu correo, usuario o celular registrado.')),
+        SnackBar(
+          content: Text(
+            _channel == 'whatsapp'
+                ? 'Primero ingresa tu número de celular registrado.'
+                : 'Primero ingresa tu correo, usuario o celular registrado.',
+          ),
+        ),
       );
       setState(() => _step = _RecoveryStep.requestCode);
       return;
@@ -175,7 +225,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Future<void> _submitReset() async {
-    final identifier = _identifierController.text.trim();
+    final identifier = _activeIdentifier;
     final code = _codeController.text.trim();
     final newPassword = _newPasswordController.text;
     final confirmPassword = _confirmPasswordController.text;
@@ -449,27 +499,88 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           ],
         ),
         const SizedBox(height: 18),
-        const Text(
-          'Correo, usuario o celular registrado',
-          style: TextStyle(
+        Text(
+          _channel == 'whatsapp'
+              ? 'Número de celular registrado'
+              : 'Correo, usuario o celular registrado',
+          style: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
             color: Color(0xFF1E1A29),
           ),
         ),
         const SizedBox(height: 8),
-        TextField(
-          controller: _identifierController,
-          enabled: !_isLoading,
-          keyboardType: _channel == 'whatsapp'
-              ? TextInputType.phone
-              : TextInputType.emailAddress,
-          decoration: _inputDecoration(
-            hintText: _channel == 'whatsapp'
-                ? 'Ej: 71234567 o ejemplo@correo.com'
-                : 'ejemplo@correo.com o 71234567',
+        if (_channel == 'whatsapp')
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                height: 54,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFAFAFC),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE5E0EC)),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _selectedDialCode,
+                    icon: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: Color(0xFF6E6879),
+                      size: 20,
+                    ),
+                    borderRadius: BorderRadius.circular(14),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF1E1A29),
+                    ),
+                    selectedItemBuilder: (context) => _countryCodes
+                        .map(
+                          (c) => Center(
+                            child: Text('${c.flag} ${c.dialCode}'),
+                          ),
+                        )
+                        .toList(),
+                    items: _countryCodes
+                        .map(
+                          (c) => DropdownMenuItem<String>(
+                            value: c.dialCode,
+                            child: Text('${c.flag} ${c.name} (${c.dialCode})'),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: _isLoading
+                        ? null
+                        : (val) {
+                            if (val != null) {
+                              setState(() => _selectedDialCode = val);
+                            }
+                          },
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _phoneController,
+                  enabled: !_isLoading,
+                  keyboardType: TextInputType.number,
+                  maxLength: 12,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  decoration: _inputDecoration(hintText: 'Ej: 71234567'),
+                ),
+              ),
+            ],
+          )
+        else
+          TextField(
+            controller: _identifierController,
+            enabled: !_isLoading,
+            keyboardType: TextInputType.emailAddress,
+            decoration: _inputDecoration(hintText: 'ejemplo@correo.com o 71234567'),
           ),
-        ),
         const SizedBox(height: 24),
         _buildPrimaryButton(
           label: _channel == 'whatsapp'
@@ -483,10 +594,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             onPressed: _isLoading
                 ? null
                 : () {
-                    if (_identifierController.text.trim().isEmpty) {
+                    if (_activeIdentifier.isEmpty) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Escribe primero tu correo, usuario o celular.'),
+                        SnackBar(
+                          content: Text(
+                            _channel == 'whatsapp'
+                                ? 'Escribe primero tu número de celular.'
+                                : 'Escribe primero tu correo, usuario o celular.',
+                          ),
                           backgroundColor: _primaryPurple,
                         ),
                       );
@@ -511,7 +626,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 
   Widget _buildStep2VerifyCode() {
-    final identifier = _identifierController.text.trim();
+    final identifier = _activeIdentifier;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
